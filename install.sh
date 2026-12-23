@@ -1,22 +1,17 @@
 #!/bin/sh
-# Sony Sync installer for Arch/Omarchy, Ubuntu/Debian and Fedora (run again to update)
+# Sony Sync installer for Arch/Omarchy and Ubuntu/Debian (run again to update)
 set -eu
 [ "$(id -u)" -ne 0 ] || { echo "Run as your normal user, not root." >&2; exit 1; }
 SRC="$(cd "$(dirname "$0")" && pwd)"
 
-PIP_FLAGS="--only-binary=:all:"
 if command -v pacman >/dev/null; then
     sudo pacman -S --needed --noconfirm python python-gobject gtk4 libadwaita libusb gcc fontconfig
 elif command -v apt-get >/dev/null; then
     sudo apt-get update
     sudo apt-get install -y python3-venv python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gdkpixbuf-2.0 \
         libusb-1.0-0-dev gcc libc6-dev fontconfig
-elif command -v dnf >/dev/null; then
-    sudo dnf install -y python3 python3-gobject gtk4 libadwaita libusb1-devel gcc fontconfig \
-        python3-devel libgphoto2-devel pkgconf-pkg-config
-    PIP_FLAGS="--prefer-binary" # very new Pythons have no prebuilt gphoto2: compile it
 else
-    echo "Unsupported distribution: this installer needs pacman, apt or dnf." >&2
+    echo "Unsupported distribution: this installer needs pacman or apt." >&2
     exit 1
 fi
 
@@ -32,9 +27,6 @@ if sys.version_info < (3, 11) or (Gtk.get_major_version(), Gtk.get_minor_version
 for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
     if command -v ufw >/dev/null; then
         sudo ufw allow proto udp from "$net" to any port 1900 || true
-    elif command -v firewall-cmd >/dev/null && sudo firewall-cmd --state >/dev/null 2>&1; then
-        sudo firewall-cmd --permanent --add-rich-rule="rule family=\"ipv4\" source address=\"$net\" port port=\"1900\" protocol=\"udp\" accept"
-        sudo firewall-cmd --reload
     fi
 done
 # older versions opened the port to every network
@@ -47,7 +39,7 @@ sudo udevadm control --reload 2>/dev/null || true
 APP="$HOME/.local/share/sony-sync"
 mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/fonts/sony-sync"
 /usr/bin/python3 -m venv --clear --system-site-packages "$APP/venv"
-"$APP/venv/bin/pip" install --quiet $PIP_FLAGS gphoto2==2.6.4
+"$APP/venv/bin/pip" install --quiet --only-binary=:all: gphoto2==2.6.4
 gcc -O2 "$SRC/third_party/sony-guid-setter.c" -o "$APP/sony-guid-setter" -lusb-1.0
 
 rm -rf "$APP/sonysync"
