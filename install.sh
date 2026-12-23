@@ -63,7 +63,20 @@ cp "$SRC"/fonts/*/*.ttf "$HOME/.local/share/fonts/sony-for-linux/"
 fc-cache -f "$HOME/.local/share/fonts/sony-for-linux"
 sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/sony-for-linux\"|" "$SRC/data/io.github.sonyforlinux.desktop" \
     > "$HOME/.local/share/applications/io.github.sonyforlinux.desktop"
-install -Dm644 "$SRC/data/io.github.sonyforlinux.svg" -t "$HOME/.local/share/icons/hicolor/scalable/apps/"
+ICON=io.github.sonyforlinux
+USER_ICONS="$HOME/.local/share/icons/hicolor/scalable/apps"
+if command -v omarchy-theme-set-icons >/dev/null; then
+    # Omarchy draws the icon in the theme's colors and links it into USER_ICONS, which must
+    # be free for that; the fixed icon stays below it, for the "original" icon set
+    sudo install -Dm644 "$SRC/data/$ICON.svg" -t /usr/local/share/icons/hicolor/scalable/apps/
+    [ -L "$USER_ICONS/$ICON.svg" ] || rm -f "$USER_ICONS/$ICON.svg"
+    for set in papercraft arcade "$(omarchy-icons-current --id)"; do
+        [ "$set" = original ] || install -Dm644 "$SRC/data/omarchy/$ICON.svg.tpl" -t "$HOME/.config/omarchy/icons/$set/"
+    done
+    omarchy-theme-set-icons || echo "Could not redraw the icon; it will follow the next theme change."
+else
+    install -Dm644 "$SRC/data/$ICON.svg" -t "$USER_ICONS/"
+fi
 # remove what was installed under the old name (settings are moved, photos stay)
 OLD="$HOME/.config/sony-sync"
 if [ -d "$OLD" ] && [ ! -e "$HOME/.config/sony-for-linux" ]; then mv "$OLD" "$HOME/.config/sony-for-linux"; fi

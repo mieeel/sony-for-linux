@@ -26,6 +26,7 @@ English · Português (Brasil) · Español
 - 🎞️ JPEG and RAW (`.ARW`) kept together
 - ✅ Shows what is already saved, and never deletes anything from the camera
 - 🌍 English, Portuguese and Spanish
+- 🎨 On Omarchy, the app icon follows your theme's colors
 
 | Ready | Downloading |
 |---|---|
@@ -97,6 +98,16 @@ sudo rm /etc/udev/rules.d/70-sony-for-linux.rules
 
 ```bash
 for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do sudo ufw delete allow proto udp from "$net" to any port 1900; done
+```
+
+On Omarchy, also remove the themed icon:
+
+```bash
+rm -f ~/.config/omarchy/icons/*/io.github.sonyforlinux.svg.tpl ~/.local/state/omarchy/current/icons/io.github.sonyforlinux.svg
+```
+
+```bash
+sudo rm -f /usr/local/share/icons/hicolor/scalable/apps/io.github.sonyforlinux.svg
 ```
 
 ## Contributing
