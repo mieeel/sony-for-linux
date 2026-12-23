@@ -3,5 +3,5 @@ Type=Application
 Name=Sony Sync
 Comment=Import photos from your Sony camera over Wi-Fi
 Exec=sony-sync
-Icon=camera-photo
+Icon=io.github.sonysync
 Categories=Graphics;

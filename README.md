@@ -1,6 +1,8 @@
 <div align="center">
 
-# 📷 Sony Sync
+<img src="data/io.github.sonysync.svg" alt="" width="112">
+
+# Sony Sync
 
 **Import photos from your Sony camera over Wi-Fi, on Linux.**
 
@@ -85,7 +87,7 @@ The installer also lets the logged-in user access Sony USB devices (`/etc/udev/r
 ## Uninstall
 
 ```bash
-rm -rf ~/.local/bin/sony-sync ~/.local/share/sony-sync ~/.local/share/fonts/sony-sync ~/.config/sony-sync ~/.local/share/applications/io.github.sonysync.desktop ~/.local/bin/sony-sync
+rm -rf ~/.local/bin/sony-sync ~/.local/share/sony-sync ~/.local/share/fonts/sony-sync ~/.config/sony-sync ~/.local/share/applications/io.github.sonysync.desktop ~/.local/share/icons/hicolor/scalable/apps/io.github.sonysync.svg ~/.local/bin/sony-sync
 ```
 
 ```bash

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E4896A"/>
+      <stop offset="1" stop-color="#C9664A"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#bg)"/>
+  <!-- camera body -->
+  <path d="M46 34 l6 -9 h24 l6 9 h13 a11 11 0 0 1 11 11 v44 a11 11 0 0 1 -11 11 h-62 a11 11 0 0 1 -11 -11 v-44 a11 11 0 0 1 11 -11 z" fill="#FAF9F5"/>
+  <!-- lens with the download arrow -->
+  <circle cx="64" cy="67" r="24" fill="#141413"/>
+  <path d="M64 54 v23 M54 68 l10 10 l10 -10" fill="none" stroke="#FAF9F5" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="93" cy="47" r="4" fill="#D97757"/>
+</svg>

@@ -63,4 +63,5 @@ cp "$SRC"/fonts/*/*.ttf "$HOME/.local/share/fonts/sony-sync/"
 fc-cache -f "$HOME/.local/share/fonts/sony-sync"
 sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/sony-sync\"|" "$SRC/data/io.github.sonysync.desktop" \
     > "$HOME/.local/share/applications/io.github.sonysync.desktop"
+install -Dm644 "$SRC/data/io.github.sonysync.svg" -t "$HOME/.local/share/icons/hicolor/scalable/apps/"
 echo "Done. Open your app launcher and search for Sony Sync."
