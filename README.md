@@ -1,8 +1,36 @@
-# sony-sync
+<div align="center">
 
-App para Omarchy (Linux) que baixa fotos (JPEG e RAW) da Sony a6400 por Wi-Fi.
+# 📷 Sony Sync
 
-## Instalar ou atualizar
+**Import photos from your Sony camera over Wi-Fi, on Linux.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Omarchy%20%7C%20Arch%20Linux-1793d1)
+![Toolkit](https://img.shields.io/badge/GTK4-libadwaita-4a86cf)
+
+English · Português (Brasil) · Español
+
+<img src="docs/choose.png" alt="Choosing which photos to download" width="750">
+
+</div>
+
+Sony's desktop software does not run on Linux. Sony Sync is a small native app that receives your photos when you pick **Send to Computer** on the camera.
+
+## Features
+
+- 🖼️ Thumbnails grouped by day: download only what you want
+- ⚡ Or grab today's shots, or everything, automatically
+- 🎞️ JPEG and RAW (`.ARW`) kept together
+- ✅ Shows what is already saved, and never deletes anything from the camera
+- 🌍 English, Portuguese and Spanish
+
+| Ready | Downloading |
+|---|---|
+| <img src="docs/home.png" alt="Home screen"> | <img src="docs/progress.png" alt="Download progress"> |
+
+<sub>Screenshots use generated sample images.</sub>
+
+## Install
 
 ```bash
 git clone https://github.com/mieeel/sony-sync.git
@@ -12,12 +40,54 @@ git clone https://github.com/mieeel/sony-sync.git
 bash sony-sync/install.sh
 ```
 
-## Parear (uma vez, com cabo USB)
+Run it again after `git pull` to update.
 
-Na câmera: MENU → Configuração → Conexão USB → Armazenam. massa. Conecte o cabo na porta Multi/Micro USB e, no app, abra a engrenagem → **Parear**.
+## First use: pair the camera
 
-## Usar
+1. On the camera: **MENU → Setup → USB Connection → Mass Storage**
+2. Connect the USB cable (Multi/Micro USB port)
+3. In the app, click **Pair camera**
 
-Com a câmera no mesmo Wi-Fi do computador, abra o Sony Sync e escolha na câmera MENU → Rede → **Enviar p/ computador**.
+## Everyday use
 
-O pareamento usa o `sony-guid-setter` de [falk0069/sony-pm-alt](https://github.com/falk0069/sony-pm-alt).
+Put the camera on the same Wi-Fi as your computer, open Sony Sync and choose **MENU → Network → Send to Computer** on the camera.
+
+## Compatibility
+
+Tested with the **Sony a6400** on Omarchy. Other Sony cameras with *Send to Computer* may work but are untested.
+
+## Privacy and security
+
+- No accounts, telemetry or cloud. Photos go straight from the camera to your computer.
+- The app contacts only the camera. The internet is used only by the installer.
+- Pairing creates a random ID for your installation and runs without root.
+- Only media files with plain names are accepted from the network.
+- Photos and settings are readable only by your user.
+- The firewall rule accepts camera announcements from private networks only.
+
+> [!WARNING]
+> The camera protocol (PTP/IP) is **not encrypted**. Someone on the same network could see your photos in transit or imitate your computer or camera. Use a network you trust, not public Wi-Fi.
+
+The installer also lets the logged-in user access Sony USB devices (`/etc/udev/rules.d/70-sony-sync.rules`).
+
+## Uninstall
+
+```bash
+rm -rf ~/.local/bin/sony-sync ~/.local/share/sony-sync ~/.config/sony-sync ~/.local/share/applications/io.github.sonysync.desktop
+```
+
+```bash
+sudo rm /etc/udev/rules.d/70-sony-sync.rules
+```
+
+```bash
+for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do sudo ufw delete allow proto udp from "$net" to any port 1900; done
+```
+
+## Credits and license
+
+Released under the [MIT License](LICENSE).
+
+`third_party/sony-guid-setter.c` is © Clemens Fruhwirth and libusb contributors, from [falk0069/sony-pm-alt](https://github.com/falk0069/sony-pm-alt), modified here, under [LGPL-2.1-or-later](third_party/LICENSE.LGPL-2.1).
+
+Not affiliated with or endorsed by Sony.

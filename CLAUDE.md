@@ -1,37 +1,31 @@
 # Sony Sync
 
-App desktop para **Omarchy (Arch Linux)** que baixa fotos de uma **Sony a6400** por Wi-Fi. O programa oficial da Sony não existe para Linux.
+Open-source (MIT) GTK4/libadwaita app for Omarchy (Arch Linux) that imports photos from a Sony a6400 over Wi-Fi.
 
-Usuário: prefere explicações breves e diretas, em português. Quer app com interface, instalação simples e nada de terminal no uso diário.
+## Files
 
-## Arquivos
+- `sony-sync`: the whole app (Python, `gphoto2` binding).
+- `install.sh`: dependencies, firewall, udev rule, venv, compiles the pairing tool.
+- `third_party/sony-guid-setter.c`: LGPL, modified to take the GUID as argument.
+- `docs/`: README screenshots (generated sample images).
 
-- `sony-sync`: o app inteiro (Python, GTK4 + libadwaita, biblioteca `gphoto2`).
-- `install.sh`: instala dependências e copia o app. O usuário atualiza com `git pull` e roda o instalador de novo.
-- `README.md`: instruções para o usuário.
+## How it works
 
-## Como funciona
+1. Pairing (USB, Mass Storage mode): writes a random GUID to the camera and saves it in `~/.config/sony-sync/config.json`.
+2. Camera's "Send to Computer" announces itself via SSDP (UDP 1900).
+3. Transfer over PTP/IP in a single connection.
 
-1. **Pareamento (uma vez, USB):** compila o `sony-guid-setter` de [falk0069/sony-pm-alt](https://github.com/falk0069/sony-pm-alt) (commit fixo) e roda com `pkexec`. Câmera em modo Armazenam. massa, porta Multi/Micro USB.
-2. **Detecção:** na câmera, MENU → Rede → Enviar p/ computador. O app ouve o anúncio SSDP na porta UDP 1900 (o instalador libera no `ufw`).
-3. **Transferência:** PTP/IP com o GUID do pareamento, numa única conexão.
+## Rules
 
-Instalação: venv em `~/.local/share/sony-sync/venv` (com `--system-site-packages`), app em `~/.local/bin/sony-sync`, fotos em `~/Pictures/Sony/AAAA-MM-DD/`.
+- UI strings are English keys in `_()`; add PT-BR and ES to `STRINGS` for each new one. `_` is the translation function: never use it as a throwaway variable.
+- Everything from the network is untrusted (file names, URLs, images).
+- Keep the `CameraFile` referenced while reading `get_data_and_size()`, or thumbnails corrupt.
+- Commit with the owner as sole author, with no co-author or session trailers.
 
-## Funções
+## Status
 
-- Modos: Escolher (miniaturas por dia), Só de hoje, Todas.
-- JPG e RAW (`.ARW`) da mesma foto ficam juntos; marca as já baixadas.
-- Barra de progresso; se a conexão cair durante o download, retoma no próximo envio.
+Confirmed on the real camera (earlier version): pairing, Wi-Fi download, choosing photos.
 
-## Estado
+Not yet confirmed on the real camera: pairing without root with a random GUID, thumbnails, portrait rotation, per-file progress.
 
-**Confirmado na câmera real:** pareamento, download por Wi-Fi e escolha de fotos.
-
-**Falta confirmar na versão com o visual novo:** miniaturas sem defeito, rotação das fotos em pé e progresso dentro de cada arquivo.
-
-## Cuidados
-
-- `get_data_and_size()` não mantém o `CameraFile` vivo: copie os bytes com o objeto ainda referenciado (senão as miniaturas corrompem).
-- `gphoto2 --get-all-files` baixa o cartão inteiro; a seleção feita na câmera não é considerada.
-- Os testes usaram uma câmera falsa (Xvfb + objeto que imita `gp.Camera`); não há testes salvos no projeto.
+Tests used a fake camera object under Xvfb; none are saved in the repo.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""App GTK que baixa fotos de câmeras Sony por Wi-Fi ("Enviar p/ computador"), via gphoto2."""
-import datetime, queue, re, socket, subprocess, tempfile, threading, time, urllib.request
+"""GTK app that imports photos from Sony cameras over Wi-Fi ("Send to Computer"), via gphoto2."""
+import datetime, ipaddress, json, os, queue, re, secrets, socket, subprocess, threading, time
+import urllib.parse, urllib.request
 from pathlib import Path
 
 import gi
@@ -10,21 +11,252 @@ gi.require_version("Adw", "1")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
 
-# GUID que o sony-guid-setter grava na câmera
-GUID = "ff:ff:52:54:00:b6:fd:a9:ff:ff:52:3c:28:07:a9:3a"
-# projeto falk0069/sony-pm-alt (LGPL), fixado num commit
-SETTER = "https://raw.githubusercontent.com/falk0069/sony-pm-alt/9d1d17a57c288250e2181edaf0f55560c2bfa0e4/sony-guid-setter.c"
-# sem proxy: a câmera está na rede local
-http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+DATA = Path.home() / ".local/share/sony-sync"
+CONFIG = Path.home() / ".config/sony-sync/config.json"
+SETTER = DATA / "sony-guid-setter"  # compiled by install.sh
+MEDIA = {".jpg", ".jpeg", ".arw", ".hif", ".heif", ".mp4", ".mts"}
+LANGUAGES = {"en": "English", "pt": "Português (Brasil)", "es": "Español"}
+
+# English text is the key; {} are placeholders
+STRINGS = {
+    "pt": {
+        'Choose':
+            'Escolher',
+        'Today only':
+            'Só de hoje',
+        'All':
+            'Todas',
+        'Today':
+            'Hoje',
+        'Yesterday':
+            'Ontem',
+        'Open photo folder':
+            'Abrir pasta das fotos',
+        'Settings':
+            'Ajustes',
+        'Language':
+            'Idioma',
+        'Save to':
+            'Salvar em',
+        'Change':
+            'Alterar',
+        'Pair camera':
+            'Parear câmera',
+        'Only once, with a USB cable':
+            'Só na primeira vez, com cabo USB',
+        'Pair':
+            'Parear',
+        'Cancel':
+            'Cancelar',
+        'Ready to import':
+            'Pronto para importar',
+        'Pair your camera first':
+            'Primeiro, pareie a câmera',
+        'Same Wi-Fi':
+            'Mesmo Wi-Fi',
+        'Camera and computer on a trusted network':
+            'Câmera e computador numa rede confiável',
+        'On the camera':
+            'Na câmera',
+        'MENU → Network → Send to Computer':
+            'MENU → Rede → Enviar p/ computador',
+        'Here':
+            'Aqui',
+        'Your photos show up automatically':
+            'As fotos aparecem automaticamente',
+        'Looking for the camera…':
+            'Procurando a câmera…',
+        'Select all':
+            'Marcar todas',
+        'Select day':
+            'Marcar dia',
+        'Download':
+            'Baixar',
+        'Download ({})':
+            'Baixar ({})',
+        'Already saved':
+            'Já baixada',
+        'Back':
+            'Voltar',
+        'Open folder':
+            'Abrir pasta',
+        'Camera found':
+            'Câmera encontrada',
+        'Reading the card…':
+            'Lendo o cartão…',
+        'Connection failed':
+            'A conexão falhou',
+        'Choose “Send to Computer” again to continue.':
+            'Escolha “Enviar p/ computador” de novo para continuar.',
+        '{} of {}':
+            '{} de {}',
+        'Preparing…':
+            'Preparando…',
+        'Download complete':
+            'Download concluído',
+        'New files: {}':
+            'Arquivos novos: {}',
+        'Network error':
+            'Erro de rede',
+        '1. On the camera: MENU → Setup → USB Connection → Mass Storage\n2. Plug in the USB cable and turn the camera on\n3. Click Pair':
+            '1. Na câmera: MENU → Configuração → Conexão USB → Armazenam. massa\n2. Conecte o cabo USB e ligue a câmera\n3. Clique em Parear',
+        'Pairing':
+            'Pareando',
+        'Please wait…':
+            'Aguarde…',
+        'Could not pair':
+            'Não foi possível parear',
+        'Camera paired':
+            'Câmera pareada',
+        'Unplug the cable, then use Send to Computer on the camera.':
+            'Desconecte o cabo e use Enviar p/ computador na câmera.',
+        'Camera not found on USB. Check the cable and the Mass Storage mode.':
+            'Câmera não encontrada no USB. Confira o cabo e o modo Armazenam. massa.',
+        'Pairing failed. Unplug the camera, plug it in again and retry.':
+            'Falha no pareamento. Desconecte a câmera, conecte de novo e tente outra vez.',
+    },
+    "es": {
+        'Choose':
+            'Elegir',
+        'Today only':
+            'Solo hoy',
+        'All':
+            'Todas',
+        'Today':
+            'Hoy',
+        'Yesterday':
+            'Ayer',
+        'Open photo folder':
+            'Abrir carpeta de fotos',
+        'Settings':
+            'Ajustes',
+        'Language':
+            'Idioma',
+        'Save to':
+            'Guardar en',
+        'Change':
+            'Cambiar',
+        'Pair camera':
+            'Vincular cámara',
+        'Only once, with a USB cable':
+            'Solo la primera vez, con cable USB',
+        'Pair':
+            'Vincular',
+        'Cancel':
+            'Cancelar',
+        'Ready to import':
+            'Listo para importar',
+        'Pair your camera first':
+            'Primero, vincula la cámara',
+        'Same Wi-Fi':
+            'Misma red Wi-Fi',
+        'Camera and computer on a trusted network':
+            'Cámara y computadora en una red de confianza',
+        'On the camera':
+            'En la cámara',
+        'MENU → Network → Send to Computer':
+            'MENU → Red → Enviar a ordenador',
+        'Here':
+            'Aquí',
+        'Your photos show up automatically':
+            'Las fotos aparecen automáticamente',
+        'Looking for the camera…':
+            'Buscando la cámara…',
+        'Select all':
+            'Marcar todas',
+        'Select day':
+            'Marcar día',
+        'Download':
+            'Descargar',
+        'Download ({})':
+            'Descargar ({})',
+        'Already saved':
+            'Ya guardada',
+        'Back':
+            'Volver',
+        'Open folder':
+            'Abrir carpeta',
+        'Camera found':
+            'Cámara encontrada',
+        'Reading the card…':
+            'Leyendo la tarjeta…',
+        'Connection failed':
+            'Falló la conexión',
+        'Choose “Send to Computer” again to continue.':
+            'Elige “Enviar a ordenador” otra vez para continuar.',
+        '{} of {}':
+            '{} de {}',
+        'Preparing…':
+            'Preparando…',
+        'Download complete':
+            'Descarga completa',
+        'New files: {}':
+            'Archivos nuevos: {}',
+        'Network error':
+            'Error de red',
+        '1. On the camera: MENU → Setup → USB Connection → Mass Storage\n2. Plug in the USB cable and turn the camera on\n3. Click Pair':
+            '1. En la cámara: MENU → Configuración → Conexión USB → Almacenamiento masivo\n2. Conecta el cable USB y enciende la cámara\n3. Pulsa Vincular',
+        'Pairing':
+            'Vinculando',
+        'Please wait…':
+            'Espera…',
+        'Could not pair':
+            'No se pudo vincular',
+        'Camera paired':
+            'Cámara vinculada',
+        'Unplug the cable, then use Send to Computer on the camera.':
+            'Desconecta el cable y usa Enviar a ordenador en la cámara.',
+        'Camera not found on USB. Check the cable and the Mass Storage mode.':
+            'No se encontró la cámara en el USB. Revisa el cable y el modo Almacenamiento masivo.',
+        'Pairing failed. Unplug the camera, plug it in again and retry.':
+            'Falló la vinculación. Desconecta la cámara, conéctala de nuevo y reintenta.',
+    },
+}
+MONTHS = {"en": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(),
+          "pt": "jan fev mar abr mai jun jul ago set out nov dez".split(),
+          "es": "ene feb mar abr may jun jul ago sep oct nov dic".split()}
+
+
+def load_config():
+    try:
+        return json.loads(CONFIG.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(**changes):
+    config.update(changes)
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(config, indent=2))
+
+
+config = load_config()
+
+
+def _(text):
+    return STRINGS.get(config.get("language"), {}).get(text, text)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+# no proxy, no redirects: the camera is on the local network
+http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
 
 def is_sony(packet, ip):
-    url = re.search(r"^LOCATION:\s*(http://\S+)", packet, re.I | re.M)
-    if "MtpNullService" not in packet or not url or f"//{ip}:" not in url[1]:
+    """True if the announcement comes from a Sony camera on the local network."""
+    location = re.search(r"^LOCATION:\s*(\S+)", packet, re.I | re.M)
+    if "MtpNullService" not in packet or not location:
         return False
     try:
-        return b"Sony" in http.open(url[1], timeout=4).read()
-    except OSError:
+        url = urllib.parse.urlsplit(location[1])
+        if url.scheme != "http" or url.hostname != ip or url.username or not ipaddress.ip_address(ip).is_private:
+            return False
+        return b"Sony" in http.open(location[1], timeout=4).read(65536)
+    except (OSError, ValueError):
         return False
 
 
@@ -32,19 +264,20 @@ def usb_id():
     for vendor in Path("/sys/bus/usb/devices").glob("*/idVendor"):
         if vendor.read_text().strip() == "054c":
             return "054c:" + (vendor.parent / "idProduct").read_text().strip()
-    raise RuntimeError("Câmera não encontrada no USB. Confira o cabo e o modo Armazenamento em massa.")
+    raise RuntimeError(_("Camera not found on USB. Check the cable and the Mass Storage mode."))
+
+
+def new_guid():
+    """Random ID per installation, so it is not shared between users."""
+    return b"".join(b"\xff\xff" + secrets.token_bytes(6) for _half in range(2)).hex()
 
 
 def pair():
-    camera = usb_id()
-    with tempfile.TemporaryDirectory() as tmp:
-        src, exe = Path(tmp, "setter.c"), Path(tmp, "setter")
-        urllib.request.urlretrieve(SETTER, src)
-        subprocess.run(["gcc", src, "-o", exe, "-lusb-1.0"], check=True)
-        # pkexec abre a janela de senha do sistema
-        out = subprocess.run(["pkexec", exe, "-g", camera], capture_output=True, text=True).stdout
+    camera, guid = usb_id(), new_guid()
+    out = subprocess.run([SETTER, camera, guid], capture_output=True, text=True, timeout=30).stdout
     if "Mass Storage Status: 00" not in out:
-        raise RuntimeError("Falha no pareamento (ou senha cancelada).")
+        raise RuntimeError(_("Pairing failed. Unplug the camera, plug it in again and retry."))
+    save_config(guid=guid)
 
 
 def connect(ip):
@@ -52,7 +285,8 @@ def connect(ip):
     conf.parent.mkdir(exist_ok=True)
     keep = [l for l in (conf.read_text().splitlines() if conf.exists() else [])
             if not l.startswith("ptp2_ip=guid=")]
-    conf.write_text("\n".join(keep + [f"ptp2_ip=guid={GUID}"]) + "\n")
+    guid = bytes.fromhex(config["guid"]).hex(":")
+    conf.write_text("\n".join(keep + [f"ptp2_ip=guid={guid}"]) + "\n")
     models, ports = gp.CameraAbilitiesList(), gp.PortInfoList()
     models.load()
     ports.load()
@@ -63,17 +297,26 @@ def connect(ip):
     return camera
 
 
-def list_files(camera, folder="/"):
-    """Gera (pasta, nome, data) de todos os arquivos do cartão."""
-    for name, _ in camera.folder_list_files(folder):
+def safe_name(name):
+    """Only plain media file names: never a path or a hidden file."""
+    return (name == Path(name).name and not name.startswith(".") and "\\" not in name
+            and name.isprintable() and Path(name).suffix.lower() in MEDIA)
+
+
+def list_files(camera, folder="/", depth=0):
+    """Yields (folder, name, date) for every media file on the card."""
+    for name, _value in camera.folder_list_files(folder):
+        if not safe_name(name):
+            continue
         info = camera.file_get_info(folder, name)
         yield folder, name, datetime.date.fromtimestamp(info.file.mtime)
-    for name, _ in camera.folder_list_folders(folder):
-        yield from list_files(camera, f"{folder.rstrip('/')}/{name}")
+    for name, _value in camera.folder_list_folders(folder):
+        if depth < 8 and name not in (".", ".."):
+            yield from list_files(camera, f"{folder.rstrip('/')}/{name}", depth + 1)
 
 
 def shots(files):
-    """Junta o JPG e o RAW da mesma foto; mais recentes primeiro."""
+    """Groups the JPEG and RAW of the same shot; newest first."""
     groups = {}
     for f in files:
         groups.setdefault((f[0], Path(f[1]).stem), []).append(f)
@@ -97,7 +340,7 @@ def save(camera, dest, f, context=None):
 
 
 def progress_context(report):
-    """Contexto do gphoto2 que informa a fração já baixada do arquivo atual."""
+    """gphoto2 context that reports the downloaded fraction of the current file."""
     context = gp.Context()
     total = [0]
 
@@ -109,19 +352,19 @@ def progress_context(report):
         if total[0]:
             report(min(current / total[0], 1))
 
-    # o retorno precisa continuar vivo enquanto o contexto for usado
-    context.callbacks = context.set_progress_funcs(start, update, lambda *_: None, None)
+    # the return value must stay alive as long as the context is used
+    context.callbacks = context.set_progress_funcs(start, update, lambda *_args: None, None)
     return context
 
 
 def thumbnail(camera, f):
-    # "file" precisa existir até a cópia: os dados pertencem a ele
+    # "file" must outlive the copy: the data belongs to it
     file = camera.file_get(f[0], f[1], gp.GP_FILE_TYPE_PREVIEW)
     return bytes(memoryview(file.get_data_and_size()))
 
 
 def orientation(camera, f):
-    """Lê a orientação no começo do arquivo (a miniatura não a informa)."""
+    """Reads the orientation from the start of the file (the thumbnail lacks it)."""
     head = bytearray(65536)
     size = camera.file_read(f[0], f[1], gp.GP_FILE_TYPE_NORMAL, 0, head)
     head = bytes(head[:size])
@@ -139,7 +382,7 @@ def to_texture(data, turn):
     loader.close()
     pix = loader.get_pixbuf()
     w, h = pix.get_width(), pix.get_height()
-    if w * 3 == h * 4:  # miniatura 4:3 de foto 3:2: corta as tarjas pretas
+    if w * 3 == h * 4:  # 4:3 thumbnail of a 3:2 photo: crop the black bars
         bar = round((h - w * 2 / 3) / 2)
         pix = pix.new_subpixbuf(0, bar, w, h - 2 * bar)
     angle = {3: 180, 6: 270, 8: 90}.get(turn)
@@ -157,15 +400,14 @@ def listen(on_camera):
     done = 0
     while True:
         data, (ip, _) = sock.recvfrom(4096)
-        # a câmera repete o anúncio; ignora os atrasados de uma sessão recém-concluída
-        if time.monotonic() - done > 30 and is_sony(data.decode(errors="ignore"), ip):
+        # the camera repeats its announcement; ignore late ones after a session
+        if "guid" in config and time.monotonic() - done > 30 and is_sony(data.decode(errors="ignore"), ip):
             on_camera(ip)
             done = time.monotonic()
 
 
 CHOOSE, TODAY, ALL = range(3)
-MODES = ["Escolher", "Só de hoje", "Todas"]
-MONTHS = "jan fev mar abr mai jun jul ago set out nov dez".split()
+MODES = ["Choose", "Today only", "All"]
 
 CSS = """
 .hero-icon { padding: 28px; border-radius: 999px; background: alpha(@accent_bg_color, 0.15); color: @accent_color; }
@@ -193,13 +435,14 @@ def column(*children, **props):
 
 def button(text, action, *classes):
     b = Gtk.Button(label=text, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=list(classes))
-    b.connect("clicked", lambda _: action())
+    b.connect("clicked", lambda _widget: action())
     return b
 
 
 def day_name(day):
     ago = (datetime.date.today() - day).days
-    return {0: "Hoje", 1: "Ontem"}.get(ago, f"{day.day} {MONTHS[day.month - 1]} {day.year}")
+    month = MONTHS.get(config.get("language"), MONTHS["en"])[day.month - 1]
+    return {0: _("Today"), 1: _("Yesterday")}.get(ago, f"{day.day} {month} {day.year}")
 
 
 class Window(Gtk.ApplicationWindow):
@@ -207,8 +450,8 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Sony Sync", default_width=900, default_height=680)
         self.dest = Path.home() / "Pictures/Sony"
         self.mode = CHOOSE
-        self.picks = queue.Queue()  # escolha da tela -> thread da câmera
-        self.pending = []  # escolhidas que ainda faltam, se a conexão cair
+        self.picks = queue.Queue()  # UI selection -> camera thread
+        self.pending = []  # still to download if the connection drops
         self.tiles, self.textures = [], {}
 
         css = Gtk.CssProvider()
@@ -216,9 +459,17 @@ class Window(Gtk.ApplicationWindow):
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
+        self.working = False
+        self.build()
+        threading.Thread(target=self.run_listener, daemon=True).start()
+
+    # ---------- screens ----------
+
+    def build(self):
+        """(Re)creates the interface in the current language."""
         header = Adw.HeaderBar()
-        folder = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text="Abrir pasta das fotos")
-        folder.connect("clicked", lambda _: self.open_folder())
+        folder = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open photo folder"))
+        folder.connect("clicked", lambda _widget: self.open_folder())
         header.pack_start(folder)
         header.pack_end(self.settings_button())
         self.set_titlebar(header)
@@ -229,9 +480,13 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(self.progress_page(), "progress")
         self.stack.add_named(self.result_page(), "result")
         self.set_child(self.stack)
-        threading.Thread(target=self.run_listener, daemon=True).start()
 
-    # ---------- telas ----------
+    def change_language(self, dropdown):
+        code = list(LANGUAGES)[dropdown.get_selected()]
+        if code != config.get("language", "en") and not self.working:
+            save_config(language=code)
+            self.menu.popdown()
+            GLib.idle_add(self.build)
 
     def page(self, *children):
         box = column(*children, spacing=16, valign=Gtk.Align.CENTER, margin_top=24, margin_bottom=24,
@@ -243,9 +498,9 @@ class Window(Gtk.ApplicationWindow):
         icon = Gtk.Image(icon_name="camera-photo-symbolic", pixel_size=64,
                          halign=Gtk.Align.CENTER, css_classes=["hero-icon"])
         steps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        for n, (title, sub) in enumerate((("Mesmo Wi-Fi", "Câmera e computador na mesma rede"),
-                                          ("Na câmera", "MENU → Rede → Enviar p/ computador"),
-                                          ("Aqui", "As fotos aparecem automaticamente")), 1):
+        for n, (title, sub) in enumerate(((_("Same Wi-Fi"), _("Camera and computer on a trusted network")),
+                                          (_("On the camera"), _("MENU → Network → Send to Computer")),
+                                          (_("Here"), _("Your photos show up automatically"))), 1):
             row = Adw.ActionRow(title=title, subtitle=sub)
             row.add_prefix(Gtk.Label(label=str(n), css_classes=["title-3", "accent"]))
             steps.append(row)
@@ -253,22 +508,26 @@ class Window(Gtk.ApplicationWindow):
         modes = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["linked"])
         first = None
         for i, name in enumerate(MODES):
-            toggle = Gtk.ToggleButton(label=name, group=first, active=i == CHOOSE)
+            toggle = Gtk.ToggleButton(label=_(name), group=first, active=i == self.mode)
             toggle.connect("toggled", lambda t, i=i: t.get_active() and setattr(self, "mode", i))
             first = first or toggle
             modes.append(toggle)
 
         waiting = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+        if "guid" not in config:
+            return self.page(icon, label(_("Pair your camera first"), "title-1"),
+                             label(_("Only once, with a USB cable"), "dim-label"),
+                             button(_("Pair camera"), self.ask_pair, "suggested-action", "pill"))
         waiting.append(Gtk.Spinner(spinning=True))
-        waiting.append(label("Procurando a câmera…", "dim-label"))
-        return self.page(icon, label("Pronto para importar", "title-1"), steps, modes, waiting)
+        waiting.append(label(_("Looking for the camera…"), "dim-label"))
+        return self.page(icon, label(_("Ready to import"), "title-1"), steps, modes, waiting)
 
     def choose_page(self):
         self.days = column(spacing=18, margin_top=18, margin_bottom=18, margin_start=18, margin_end=18)
         bar = Gtk.ActionBar()
-        bar.pack_start(button("Cancelar", lambda: self.picks.put([])))
-        bar.pack_start(button("Marcar todas", lambda: self.toggle(self.tiles), "flat"))
-        self.download_button = button("Baixar", self.pick, "suggested-action", "pill")
+        bar.pack_start(button(_("Cancel"), lambda: self.picks.put([])))
+        bar.pack_start(button(_("Select all"), lambda: self.toggle(self.tiles), "flat"))
+        self.download_button = button(_("Download"), self.pick, "suggested-action", "pill")
         bar.pack_end(self.download_button)
         return column(Gtk.ScrolledWindow(child=self.days, vexpand=True,
                                          hscrollbar_policy=Gtk.PolicyType.NEVER), bar)
@@ -287,22 +546,30 @@ class Window(Gtk.ApplicationWindow):
         self.result_title = label("", "title-1")
         self.result_text = label("", "dim-label")
         buttons = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        buttons.append(button("Voltar", self.ready, "pill"))
-        buttons.append(button("Abrir pasta", self.open_folder, "suggested-action", "pill"))
+        buttons.append(button(_("Back"), self.ready, "pill"))
+        buttons.append(button(_("Open folder"), self.open_folder, "suggested-action", "pill"))
         return self.page(self.result_icon, self.result_title, self.result_text, buttons)
 
     def settings_button(self):
         group = Adw.PreferencesGroup(width_request=340, margin_top=6, margin_bottom=6,
                                      margin_start=6, margin_end=6)
-        self.folder = Adw.ActionRow(title="Salvar em", subtitle=GLib.markup_escape_text(str(self.dest)))
-        self.folder.add_suffix(button("Alterar", self.choose_folder))
+        self.folder = Adw.ActionRow(title=_("Save to"), subtitle=GLib.markup_escape_text(str(self.dest)))
+        self.folder.add_suffix(button(_("Change"), self.choose_folder))
         group.add(self.folder)
-        row = Adw.ActionRow(title="Parear câmera", subtitle="Só na primeira vez, com cabo")
-        self.pair_button = button("Parear", self.ask_pair)
+        row = Adw.ActionRow(title=_("Pair camera"), subtitle=_("Only once, with a USB cable"))
+        self.pair_button = button(_("Pair"), self.ask_pair)
         row.add_suffix(self.pair_button)
         group.add(row)
+        row = Adw.ActionRow(title=_("Language"))
+        self.language = Gtk.DropDown.new_from_strings(list(LANGUAGES.values()))
+        self.language.set_valign(Gtk.Align.CENTER)
+        self.language.set_selected(list(LANGUAGES).index(config.get("language", "en")))
+        self.language.set_sensitive(not self.working)
+        self.language.connect("notify::selected", lambda d, _param: self.change_language(d))
+        row.add_suffix(self.language)
+        group.add(row)
         self.menu = Gtk.Popover(child=group)
-        return Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text="Ajustes", popover=self.menu)
+        return Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text=_("Settings"), popover=self.menu)
 
     def message(self, title, text, icon="camera-photo-symbolic"):
         self.result_icon.set_from_icon_name(icon)
@@ -324,28 +591,36 @@ class Window(Gtk.ApplicationWindow):
             self.bar.set_fraction(fraction)
         self.stack.set_visible_child_name("progress")
 
-    # ---------- câmera (thread da rede) ----------
+    # ---------- camera (network thread) ----------
 
     def run_listener(self):
         try:
             listen(self.receive)
         except OSError as e:
-            GLib.idle_add(self.message, "Erro de rede", str(e), "dialog-warning-symbolic")
+            GLib.idle_add(self.message, _("Network error"), str(e), "dialog-warning-symbolic")
 
     def receive(self, ip):
-        # toda a conversa com a câmera acontece nesta thread
+        # all camera I/O happens on this thread
         dest, mode = self.dest, self.mode
         self.textures = {}
-        GLib.idle_add(self.busy, "Câmera encontrada", "Lendo o cartão…")
+        self.set_working(True)
+        GLib.idle_add(self.busy, _("Camera found"), _("Reading the card…"))
         try:
             camera = connect(ip)
             try:
                 self.transfer(camera, dest, mode)
             finally:
                 camera.exit()
-        except (gp.GPhoto2Error, OSError) as e:
-            hint = "\nEscolha “Enviar p/ computador” de novo para continuar." if self.pending else ""
-            GLib.idle_add(self.message, "A conexão falhou", f"{e}{hint}", "dialog-warning-symbolic")
+        except Exception as e:  # data from the network must never kill the listener
+            hint = "\n" + _("Choose “Send to Computer” again to continue.") if self.pending else ""
+            GLib.idle_add(self.message, _("Connection failed"), f"{e}{hint}", "dialog-warning-symbolic")
+        finally:
+            self.set_working(False)
+
+    def set_working(self, working):
+        """The language cannot change while the camera is connected."""
+        self.working = working
+        GLib.idle_add(lambda: self.language.set_sensitive(not working) and False)
 
     def transfer(self, camera, dest, mode):
         files = list(list_files(camera))
@@ -372,7 +647,7 @@ class Window(Gtk.ApplicationWindow):
                     return
                 last[0] = time.monotonic()
                 speed = f" · {received / 1e6 / (last[0] - started):.1f} MB/s" if received else ""
-                GLib.idle_add(self.busy, f"{i + 1} de {len(wanted)}", name + speed,
+                GLib.idle_add(self.busy, _("{} of {}").format(i + 1, len(wanted)), name + speed,
                               (i + part) / len(wanted), texture)
 
             report(0)
@@ -386,7 +661,7 @@ class Window(Gtk.ApplicationWindow):
         try:
             data = thumbnail(camera, f)
         except gp.GPhoto2Error:
-            return None  # sem miniatura: fica o ícone
+            return None  # no thumbnail: keep the icon
         try:
             turn = orientation(camera, f)
         except gp.GPhoto2Error:
@@ -398,7 +673,7 @@ class Window(Gtk.ApplicationWindow):
         return self.textures[key]
 
     def ask_user(self, camera, dest, groups):
-        """Mostra as miniaturas e espera o clique em Baixar."""
+        """Shows the thumbnails and waits for the Download click."""
         if not groups:
             return []
         while not self.picks.empty():
@@ -407,7 +682,7 @@ class Window(Gtk.ApplicationWindow):
         todo = list(enumerate(groups))
         while True:
             try:
-                # sem miniaturas pendentes, espera e mantém a conexão ativa
+                # nothing left to load: wait and keep the connection alive
                 chosen = self.picks.get(block=not todo, timeout=None if todo else 3)
                 return [f for i in chosen for f in groups[i]]
             except queue.Empty:
@@ -421,7 +696,7 @@ class Window(Gtk.ApplicationWindow):
             if texture:
                 GLib.idle_add(self.set_thumb, i, texture)
 
-    # ---------- seleção ----------
+    # ---------- selection ----------
 
     def fill_grid(self, dest, groups):
         while child := self.days.get_first_child():
@@ -433,7 +708,7 @@ class Window(Gtk.ApplicationWindow):
                 day, tiles = group[0][2], []
                 head = Gtk.Box(spacing=12)
                 head.append(Gtk.Label(label=day_name(day), css_classes=["title-3"], hexpand=True, xalign=0))
-                head.append(button("Marcar dia", lambda t=tiles: self.toggle(t), "flat"))
+                head.append(button(_("Select day"), lambda t=tiles: self.toggle(t), "flat"))
                 flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
                                    min_children_per_line=2, max_children_per_line=20,
                                    row_spacing=6, column_spacing=6)
@@ -456,7 +731,7 @@ class Window(Gtk.ApplicationWindow):
         check = Gtk.Image(icon_name="object-select-symbolic", halign=Gtk.Align.END,
                           valign=Gtk.Align.START, css_classes=["check"], visible=False)
         overlay.add_overlay(check)
-        badge = "Já baixada" if done else " + ".join(k for k in kinds if k != "JPG")
+        badge = _("Already saved") if done else " + ".join(k for k in kinds if k != "JPG")
         if badge:
             overlay.add_overlay(Gtk.Label(label=badge, halign=Gtk.Align.START,
                                           valign=Gtk.Align.END, css_classes=["badge"]))
@@ -476,7 +751,7 @@ class Window(Gtk.ApplicationWindow):
 
     def count_selected(self):
         n = len(self.selected())
-        self.download_button.set_label(f"Baixar {n} foto{'s' if n != 1 else ''}" if n else "Baixar")
+        self.download_button.set_label(_("Download ({})").format(n) if n else _("Download"))
         self.download_button.set_sensitive(n > 0)
 
     def toggle(self, tiles):
@@ -487,23 +762,23 @@ class Window(Gtk.ApplicationWindow):
 
     def pick(self):
         self.picks.put(self.selected())
-        self.busy("Preparando…")
+        self.busy(_("Preparing…"))
 
     def finished(self, count):
-        text = f"{count} arquivo{'s' if count != 1 else ''} novo{'s' if count != 1 else ''}"
-        self.message("Download concluído", text, "object-select-symbolic")
+        text = _("New files: {}").format(count)
+        self.message(_("Download complete"), text, "object-select-symbolic")
         note = Gio.Notification.new("Sony Sync")
         note.set_body(text)
         self.get_application().send_notification(None, note)
 
-    # ---------- ajustes ----------
+    # ---------- settings ----------
 
     def choose_folder(self):
         def chosen(dialog, result):
             try:
                 self.dest = Path(dialog.select_folder_finish(result).get_path())
             except GLib.Error:
-                return  # cancelado
+                return  # cancelled
             self.folder.set_subtitle(GLib.markup_escape_text(str(self.dest)))
         self.menu.popdown()
         Gtk.FileDialog().select_folder(self, None, chosen)
@@ -514,13 +789,13 @@ class Window(Gtk.ApplicationWindow):
 
     def ask_pair(self):
         self.menu.popdown()
-        dialog = Adw.MessageDialog.new(self, "Parear câmera",
-            "1. Na câmera: MENU → Configuração → Conexão USB → Armazenam. massa\n"
-            "2. Conecte o cabo USB e ligue a câmera\n"
-            "3. Clique em Parear e digite sua senha")
-        dialog.add_response("cancel", "Cancelar")
-        dialog.add_response("pair", "Parear")
-        dialog.connect("response", lambda _, r: r == "pair" and self.start_pair())
+        dialog = Adw.MessageDialog.new(self, _("Pair camera"), _(
+            "1. On the camera: MENU → Setup → USB Connection → Mass Storage\n"
+            "2. Plug in the USB cable and turn the camera on\n"
+            "3. Click Pair"))
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("pair", _("Pair"))
+        dialog.connect("response", lambda _dialog, r: r == "pair" and self.start_pair())
         dialog.present()
 
     def start_pair(self):
@@ -528,17 +803,22 @@ class Window(Gtk.ApplicationWindow):
             try:
                 pair()
             except Exception as e:
-                GLib.idle_add(self.message, "Não foi possível parear", str(e), "dialog-warning-symbolic")
+                GLib.idle_add(self.message, _("Could not pair"), str(e), "dialog-warning-symbolic")
             else:
-                GLib.idle_add(self.message, "Câmera pareada",
-                              "Desconecte o cabo.\nDepois: MENU → Rede → Enviar p/ computador")
-            GLib.idle_add(self.pair_button.set_sensitive, True)
+                GLib.idle_add(self.paired)
+            GLib.idle_add(lambda: self.pair_button.set_sensitive(True) and False)
         self.pair_button.set_sensitive(False)
-        self.busy("Pareando", "Aguarde a janela de senha…")
+        self.busy(_("Pairing"), _("Please wait…"))
         threading.Thread(target=work, daemon=True).start()
+
+    def paired(self):
+        self.build()
+        self.message(_("Camera paired"), _("Unplug the cable, then use Send to Computer on the camera."),
+                     "object-select-symbolic")
 
 
 if __name__ == "__main__":
+    os.umask(0o077)  # photos and settings readable only by you
     app = Adw.Application(application_id="io.github.sonysync")
     app.connect("activate", lambda a: (a.get_active_window() or Window(a)).present())
     app.run()

@@ -1,23 +1,38 @@
 #!/bin/sh
-# Instalador do Sony Sync para Omarchy (rodar de novo atualiza o app)
-set -e
+# Sony Sync installer for Omarchy / Arch (run again to update)
+set -eu
+[ "$(id -u)" -ne 0 ] || { echo "Run as your normal user, not root." >&2; exit 1; }
 SRC="$(cd "$(dirname "$0")" && pwd)"
 sudo pacman -S --needed --noconfirm python python-gobject gtk4 libadwaita libusb gcc
-# libera o anúncio que a câmera faz na rede
-if command -v ufw >/dev/null; then sudo ufw allow 1900/udp; fi
+
+# accept the camera announcement from local networks only
+if command -v ufw >/dev/null; then
+    sudo ufw delete allow 1900/udp >/dev/null 2>&1 || true
+    for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+        sudo ufw allow proto udp from "$net" to any port 1900
+    done
+fi
+
+# let the logged-in user talk to Sony USB devices, so pairing needs no root
+echo 'SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="054c", TAG+="uaccess"' |
+    sudo tee /etc/udev/rules.d/70-sony-sync.rules >/dev/null
+sudo udevadm control --reload
+
 APP="$HOME/.local/share/sony-sync"
 /usr/bin/python3 -m venv --clear --system-site-packages "$APP/venv"
-"$APP/venv/bin/pip" install --quiet gphoto2
-mkdir -p ~/.local/bin ~/.local/share/applications
-install -m755 "$SRC/sony-sync" ~/.local/bin/sony-sync
-sed -i "1s|.*|#!$APP/venv/bin/python|" ~/.local/bin/sony-sync
-cat > ~/.local/share/applications/io.github.sonysync.desktop <<FIM
+"$APP/venv/bin/pip" install --quiet --only-binary=:all: gphoto2==2.6.4
+gcc -O2 "$SRC/third_party/sony-guid-setter.c" -o "$APP/sony-guid-setter" -lusb-1.0
+
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
+install -m755 "$SRC/sony-sync" "$HOME/.local/bin/sony-sync"
+sed -i "1s|.*|#!$APP/venv/bin/python|" "$HOME/.local/bin/sony-sync"
+cat > "$HOME/.local/share/applications/io.github.sonysync.desktop" <<FIM
 [Desktop Entry]
 Type=Application
 Name=Sony Sync
-Comment=Baixar fotos da câmera por Wi-Fi
-Exec=$HOME/.local/bin/sony-sync
+Comment=Import photos from your Sony camera over Wi-Fi
+Exec="$HOME/.local/bin/sony-sync"
 Icon=camera-photo
 Categories=Graphics;
 FIM
-echo "Pronto. Abra o menu (Super + Espaço) e procure por Sony Sync."
+echo "Done. Open the launcher (Super + Space) and search for Sony Sync."
