@@ -35,6 +35,9 @@ jobs:
           cp -r . /home/tester/src && chown -R tester /home/tester/src
           sudo -u tester -H sh /home/tester/src/install.sh
           sudo -u tester -H sh -c 'cd /tmp && PYTHONPATH=$HOME/.local/share/sony-sync $HOME/.local/share/sony-sync/venv/bin/python -P -c "import sonysync.app"'
+      - name: Run the tests with this distribution's libraries
+        run: |
+          sudo -u tester -H sh -c 'cd $HOME/src && V=$HOME/.local/share/sony-sync/venv/bin && $V/pip install --quiet pytest && $V/python -m pytest -q'
 
   package:
     runs-on: ubuntu-latest
