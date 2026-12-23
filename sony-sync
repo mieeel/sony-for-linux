@@ -1,0 +1,544 @@
+#!/usr/bin/env python3
+"""App GTK que baixa fotos de câmeras Sony por Wi-Fi ("Enviar p/ computador"), via gphoto2."""
+import datetime, queue, re, socket, subprocess, tempfile, threading, time, urllib.request
+from pathlib import Path
+
+import gi
+import gphoto2 as gp
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
+
+# GUID que o sony-guid-setter grava na câmera
+GUID = "ff:ff:52:54:00:b6:fd:a9:ff:ff:52:3c:28:07:a9:3a"
+# projeto falk0069/sony-pm-alt (LGPL), fixado num commit
+SETTER = "https://raw.githubusercontent.com/falk0069/sony-pm-alt/9d1d17a57c288250e2181edaf0f55560c2bfa0e4/sony-guid-setter.c"
+# sem proxy: a câmera está na rede local
+http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def is_sony(packet, ip):
+    url = re.search(r"^LOCATION:\s*(http://\S+)", packet, re.I | re.M)
+    if "MtpNullService" not in packet or not url or f"//{ip}:" not in url[1]:
+        return False
+    try:
+        return b"Sony" in http.open(url[1], timeout=4).read()
+    except OSError:
+        return False
+
+
+def usb_id():
+    for vendor in Path("/sys/bus/usb/devices").glob("*/idVendor"):
+        if vendor.read_text().strip() == "054c":
+            return "054c:" + (vendor.parent / "idProduct").read_text().strip()
+    raise RuntimeError("Câmera não encontrada no USB. Confira o cabo e o modo Armazenamento em massa.")
+
+
+def pair():
+    camera = usb_id()
+    with tempfile.TemporaryDirectory() as tmp:
+        src, exe = Path(tmp, "setter.c"), Path(tmp, "setter")
+        urllib.request.urlretrieve(SETTER, src)
+        subprocess.run(["gcc", src, "-o", exe, "-lusb-1.0"], check=True)
+        # pkexec abre a janela de senha do sistema
+        out = subprocess.run(["pkexec", exe, "-g", camera], capture_output=True, text=True).stdout
+    if "Mass Storage Status: 00" not in out:
+        raise RuntimeError("Falha no pareamento (ou senha cancelada).")
+
+
+def connect(ip):
+    conf = Path.home() / ".gphoto/settings"
+    conf.parent.mkdir(exist_ok=True)
+    keep = [l for l in (conf.read_text().splitlines() if conf.exists() else [])
+            if not l.startswith("ptp2_ip=guid=")]
+    conf.write_text("\n".join(keep + [f"ptp2_ip=guid={GUID}"]) + "\n")
+    models, ports = gp.CameraAbilitiesList(), gp.PortInfoList()
+    models.load()
+    ports.load()
+    camera = gp.Camera()
+    camera.set_abilities(models[models.lookup_model("PTP/IP Camera")])
+    camera.set_port_info(ports[ports.lookup_path(f"ptpip:{ip}")])
+    camera.init()
+    return camera
+
+
+def list_files(camera, folder="/"):
+    """Gera (pasta, nome, data) de todos os arquivos do cartão."""
+    for name, _ in camera.folder_list_files(folder):
+        info = camera.file_get_info(folder, name)
+        yield folder, name, datetime.date.fromtimestamp(info.file.mtime)
+    for name, _ in camera.folder_list_folders(folder):
+        yield from list_files(camera, f"{folder.rstrip('/')}/{name}")
+
+
+def shots(files):
+    """Junta o JPG e o RAW da mesma foto; mais recentes primeiro."""
+    groups = {}
+    for f in files:
+        groups.setdefault((f[0], Path(f[1]).stem), []).append(f)
+    return sorted(groups.values(), key=lambda g: (g[0][2], g[0][1]), reverse=True)
+
+
+def target(dest, f):
+    return dest / f[2].isoformat() / f[1]
+
+
+def save(camera, dest, f, context=None):
+    path = target(dest, f)
+    if path.exists():
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    extra = (context,) if context else ()
+    camera.file_get(f[0], f[1], gp.GP_FILE_TYPE_NORMAL, *extra).save(str(part))
+    part.rename(path)
+    return True
+
+
+def progress_context(report):
+    """Contexto do gphoto2 que informa a fração já baixada do arquivo atual."""
+    context = gp.Context()
+    total = [0]
+
+    def start(_context, target, *_):
+        total[0] = target
+        return 0
+
+    def update(_context, _id, current, *_):
+        if total[0]:
+            report(min(current / total[0], 1))
+
+    # o retorno precisa continuar vivo enquanto o contexto for usado
+    context.callbacks = context.set_progress_funcs(start, update, lambda *_: None, None)
+    return context
+
+
+def thumbnail(camera, f):
+    # "file" precisa existir até a cópia: os dados pertencem a ele
+    file = camera.file_get(f[0], f[1], gp.GP_FILE_TYPE_PREVIEW)
+    return bytes(memoryview(file.get_data_and_size()))
+
+
+def orientation(camera, f):
+    """Lê a orientação no começo do arquivo (a miniatura não a informa)."""
+    head = bytearray(65536)
+    size = camera.file_read(f[0], f[1], gp.GP_FILE_TYPE_NORMAL, 0, head)
+    head = bytes(head[:size])
+    for tag, order in ((b"\x12\x01\x03\x00\x01\x00\x00\x00", "little"),
+                       (b"\x01\x12\x00\x03\x00\x00\x00\x01", "big")):
+        at = head.find(tag)
+        if at >= 0:
+            return int.from_bytes(head[at + 8:at + 10], order)
+    return 1
+
+
+def to_texture(data, turn):
+    loader = GdkPixbuf.PixbufLoader()
+    loader.write(data)
+    loader.close()
+    pix = loader.get_pixbuf()
+    w, h = pix.get_width(), pix.get_height()
+    if w * 3 == h * 4:  # miniatura 4:3 de foto 3:2: corta as tarjas pretas
+        bar = round((h - w * 2 / 3) / 2)
+        pix = pix.new_subpixbuf(0, bar, w, h - 2 * bar)
+    angle = {3: 180, 6: 270, 8: 90}.get(turn)
+    if angle:
+        pix = pix.rotate_simple(angle)
+    return Gdk.Texture.new_for_pixbuf(pix)
+
+
+def listen(on_camera):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind(("", 1900))
+    group = socket.inet_aton("239.255.255.250") + socket.inet_aton("0.0.0.0")
+    sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group)
+    done = 0
+    while True:
+        data, (ip, _) = sock.recvfrom(4096)
+        # a câmera repete o anúncio; ignora os atrasados de uma sessão recém-concluída
+        if time.monotonic() - done > 30 and is_sony(data.decode(errors="ignore"), ip):
+            on_camera(ip)
+            done = time.monotonic()
+
+
+CHOOSE, TODAY, ALL = range(3)
+MODES = ["Escolher", "Só de hoje", "Todas"]
+MONTHS = "jan fev mar abr mai jun jul ago set out nov dez".split()
+
+CSS = """
+.hero-icon { padding: 28px; border-radius: 999px; background: alpha(@accent_bg_color, 0.15); color: @accent_color; }
+.tile { padding: 4px; border-radius: 14px; background: none; box-shadow: none; border: 2px solid transparent; }
+.tile:hover { background: alpha(currentColor, 0.07); }
+.tile:checked { border-color: @accent_bg_color; background: alpha(@accent_bg_color, 0.18); }
+.thumb { border-radius: 9px; background: alpha(currentColor, 0.08); }
+.check { margin: 6px; padding: 3px; border-radius: 999px; background: @accent_bg_color; color: @accent_fg_color; }
+.badge { margin: 6px; padding: 1px 7px; border-radius: 6px; background: rgba(0,0,0,0.65); color: white; font-size: 0.75em; font-weight: bold; }
+.preview { border-radius: 14px; }
+progressbar trough, progressbar progress { min-height: 10px; border-radius: 999px; }
+"""
+
+
+def label(text="", *classes):
+    return Gtk.Label(label=text, wrap=True, justify=Gtk.Justification.CENTER, css_classes=list(classes))
+
+
+def column(*children, **props):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, **props)
+    for child in children:
+        box.append(child)
+    return box
+
+
+def button(text, action, *classes):
+    b = Gtk.Button(label=text, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, css_classes=list(classes))
+    b.connect("clicked", lambda _: action())
+    return b
+
+
+def day_name(day):
+    ago = (datetime.date.today() - day).days
+    return {0: "Hoje", 1: "Ontem"}.get(ago, f"{day.day} {MONTHS[day.month - 1]} {day.year}")
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Sony Sync", default_width=900, default_height=680)
+        self.dest = Path.home() / "Pictures/Sony"
+        self.mode = CHOOSE
+        self.picks = queue.Queue()  # escolha da tela -> thread da câmera
+        self.pending = []  # escolhidas que ainda faltam, se a conexão cair
+        self.tiles, self.textures = [], {}
+
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        header = Adw.HeaderBar()
+        folder = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text="Abrir pasta das fotos")
+        folder.connect("clicked", lambda _: self.open_folder())
+        header.pack_start(folder)
+        header.pack_end(self.settings_button())
+        self.set_titlebar(header)
+
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.stack.add_named(self.home_page(), "home")
+        self.stack.add_named(self.choose_page(), "choose")
+        self.stack.add_named(self.progress_page(), "progress")
+        self.stack.add_named(self.result_page(), "result")
+        self.set_child(self.stack)
+        threading.Thread(target=self.run_listener, daemon=True).start()
+
+    # ---------- telas ----------
+
+    def page(self, *children):
+        box = column(*children, spacing=16, valign=Gtk.Align.CENTER, margin_top=24, margin_bottom=24,
+                     margin_start=24, margin_end=24)
+        return Gtk.ScrolledWindow(child=Adw.Clamp(child=box, maximum_size=460),
+                                  hscrollbar_policy=Gtk.PolicyType.NEVER)
+
+    def home_page(self):
+        icon = Gtk.Image(icon_name="camera-photo-symbolic", pixel_size=64,
+                         halign=Gtk.Align.CENTER, css_classes=["hero-icon"])
+        steps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
+        for n, (title, sub) in enumerate((("Mesmo Wi-Fi", "Câmera e computador na mesma rede"),
+                                          ("Na câmera", "MENU → Rede → Enviar p/ computador"),
+                                          ("Aqui", "As fotos aparecem automaticamente")), 1):
+            row = Adw.ActionRow(title=title, subtitle=sub)
+            row.add_prefix(Gtk.Label(label=str(n), css_classes=["title-3", "accent"]))
+            steps.append(row)
+
+        modes = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["linked"])
+        first = None
+        for i, name in enumerate(MODES):
+            toggle = Gtk.ToggleButton(label=name, group=first, active=i == CHOOSE)
+            toggle.connect("toggled", lambda t, i=i: t.get_active() and setattr(self, "mode", i))
+            first = first or toggle
+            modes.append(toggle)
+
+        waiting = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+        waiting.append(Gtk.Spinner(spinning=True))
+        waiting.append(label("Procurando a câmera…", "dim-label"))
+        return self.page(icon, label("Pronto para importar", "title-1"), steps, modes, waiting)
+
+    def choose_page(self):
+        self.days = column(spacing=18, margin_top=18, margin_bottom=18, margin_start=18, margin_end=18)
+        bar = Gtk.ActionBar()
+        bar.pack_start(button("Cancelar", lambda: self.picks.put([])))
+        bar.pack_start(button("Marcar todas", lambda: self.toggle(self.tiles), "flat"))
+        self.download_button = button("Baixar", self.pick, "suggested-action", "pill")
+        bar.pack_end(self.download_button)
+        return column(Gtk.ScrolledWindow(child=self.days, vexpand=True,
+                                         hscrollbar_policy=Gtk.PolicyType.NEVER), bar)
+
+    def progress_page(self):
+        self.preview = Gtk.Picture(can_shrink=True, width_request=360, height_request=240,
+                                   halign=Gtk.Align.CENTER, css_classes=["preview"],
+                                   overflow=Gtk.Overflow.HIDDEN)
+        self.progress_title = label("", "title-2")
+        self.bar = Gtk.ProgressBar()
+        self.progress_detail = label("", "dim-label", "numeric")
+        return self.page(self.preview, self.progress_title, self.bar, self.progress_detail)
+
+    def result_page(self):
+        self.result_icon = Gtk.Image(pixel_size=64, halign=Gtk.Align.CENTER, css_classes=["hero-icon"])
+        self.result_title = label("", "title-1")
+        self.result_text = label("", "dim-label")
+        buttons = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
+        buttons.append(button("Voltar", self.ready, "pill"))
+        buttons.append(button("Abrir pasta", self.open_folder, "suggested-action", "pill"))
+        return self.page(self.result_icon, self.result_title, self.result_text, buttons)
+
+    def settings_button(self):
+        group = Adw.PreferencesGroup(width_request=340, margin_top=6, margin_bottom=6,
+                                     margin_start=6, margin_end=6)
+        self.folder = Adw.ActionRow(title="Salvar em", subtitle=GLib.markup_escape_text(str(self.dest)))
+        self.folder.add_suffix(button("Alterar", self.choose_folder))
+        group.add(self.folder)
+        row = Adw.ActionRow(title="Parear câmera", subtitle="Só na primeira vez, com cabo")
+        self.pair_button = button("Parear", self.ask_pair)
+        row.add_suffix(self.pair_button)
+        group.add(row)
+        self.menu = Gtk.Popover(child=group)
+        return Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text="Ajustes", popover=self.menu)
+
+    def message(self, title, text, icon="camera-photo-symbolic"):
+        self.result_icon.set_from_icon_name(icon)
+        self.result_title.set_label(title)
+        self.result_text.set_label(text)
+        self.stack.set_visible_child_name("result")
+
+    def ready(self):
+        self.stack.set_visible_child_name("home")
+
+    def busy(self, title, detail="", fraction=None, texture=None):
+        self.progress_title.set_label(title)
+        self.progress_detail.set_label(detail)
+        self.preview.set_paintable(texture)
+        self.preview.set_visible(texture is not None)
+        if fraction is None:
+            self.bar.pulse()
+        else:
+            self.bar.set_fraction(fraction)
+        self.stack.set_visible_child_name("progress")
+
+    # ---------- câmera (thread da rede) ----------
+
+    def run_listener(self):
+        try:
+            listen(self.receive)
+        except OSError as e:
+            GLib.idle_add(self.message, "Erro de rede", str(e), "dialog-warning-symbolic")
+
+    def receive(self, ip):
+        # toda a conversa com a câmera acontece nesta thread
+        dest, mode = self.dest, self.mode
+        self.textures = {}
+        GLib.idle_add(self.busy, "Câmera encontrada", "Lendo o cartão…")
+        try:
+            camera = connect(ip)
+            try:
+                self.transfer(camera, dest, mode)
+            finally:
+                camera.exit()
+        except (gp.GPhoto2Error, OSError) as e:
+            hint = "\nEscolha “Enviar p/ computador” de novo para continuar." if self.pending else ""
+            GLib.idle_add(self.message, "A conexão falhou", f"{e}{hint}", "dialog-warning-symbolic")
+
+    def transfer(self, camera, dest, mode):
+        files = list(list_files(camera))
+        if self.pending:
+            wanted = [f for f in files if f in self.pending]
+        elif mode == TODAY:
+            wanted = [f for f in files if f[2] == datetime.date.today()]
+        elif mode == ALL:
+            wanted = files
+        else:
+            wanted = self.ask_user(camera, dest, shots(files))
+            if not wanted:
+                GLib.idle_add(self.ready)
+                return
+        self.pending = list(wanted)
+        count, started, received = 0, time.monotonic(), 0
+        for i, f in enumerate(wanted):
+            stem = (f[0], Path(f[1]).stem)
+            if stem not in self.textures:
+                self.load_thumb(camera, stem, f)
+
+            def report(part, i=i, name=f[1], texture=self.textures.get(stem), last=[0]):
+                if part < 1 and time.monotonic() - last[0] < 0.1:
+                    return
+                last[0] = time.monotonic()
+                speed = f" · {received / 1e6 / (last[0] - started):.1f} MB/s" if received else ""
+                GLib.idle_add(self.busy, f"{i + 1} de {len(wanted)}", name + speed,
+                              (i + part) / len(wanted), texture)
+
+            report(0)
+            if save(camera, dest, f, progress_context(report)):
+                count += 1
+                received += target(dest, f).stat().st_size
+            self.pending.remove(f)
+        GLib.idle_add(self.finished, count)
+
+    def load_thumb(self, camera, key, f):
+        try:
+            data = thumbnail(camera, f)
+        except gp.GPhoto2Error:
+            return None  # sem miniatura: fica o ícone
+        try:
+            turn = orientation(camera, f)
+        except gp.GPhoto2Error:
+            turn = 1
+        try:
+            self.textures[key] = to_texture(data, turn)
+        except GLib.Error:
+            return None
+        return self.textures[key]
+
+    def ask_user(self, camera, dest, groups):
+        """Mostra as miniaturas e espera o clique em Baixar."""
+        if not groups:
+            return []
+        while not self.picks.empty():
+            self.picks.get()
+        GLib.idle_add(self.fill_grid, dest, groups)
+        todo = list(enumerate(groups))
+        while True:
+            try:
+                # sem miniaturas pendentes, espera e mantém a conexão ativa
+                chosen = self.picks.get(block=not todo, timeout=None if todo else 3)
+                return [f for i in chosen for f in groups[i]]
+            except queue.Empty:
+                pass
+            if not todo:
+                camera.wait_for_event(100)
+                continue
+            i, group = todo.pop(0)
+            jpg = min(group, key=lambda f: not f[1].upper().endswith(".JPG"))
+            texture = self.load_thumb(camera, (jpg[0], Path(jpg[1]).stem), jpg)
+            if texture:
+                GLib.idle_add(self.set_thumb, i, texture)
+
+    # ---------- seleção ----------
+
+    def fill_grid(self, dest, groups):
+        while child := self.days.get_first_child():
+            self.days.remove(child)
+        self.tiles = []
+        day, flow, tiles = None, None, []
+        for group in groups:
+            if group[0][2] != day:
+                day, tiles = group[0][2], []
+                head = Gtk.Box(spacing=12)
+                head.append(Gtk.Label(label=day_name(day), css_classes=["title-3"], hexpand=True, xalign=0))
+                head.append(button("Marcar dia", lambda t=tiles: self.toggle(t), "flat"))
+                flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                                   min_children_per_line=2, max_children_per_line=20,
+                                   row_spacing=6, column_spacing=6)
+                self.days.append(column(head, flow, spacing=8))
+            tile = self.tile(dest, group)
+            tiles.append(tile)
+            self.tiles.append(tile)
+            flow.append(tile)
+        self.count_selected()
+        self.stack.set_visible_child_name("choose")
+
+    def tile(self, dest, group):
+        done = all(target(dest, f).exists() for f in group)
+        kinds = sorted(Path(f[1]).suffix[1:].upper() for f in group)
+        picture = Gtk.Picture(can_shrink=True, width_request=180, height_request=120)
+        placeholder = Gtk.Image(icon_name="image-x-generic-symbolic", pixel_size=32, opacity=0.4)
+        overlay = Gtk.Overlay(child=placeholder, css_classes=["thumb"], overflow=Gtk.Overflow.HIDDEN,
+                              width_request=180, height_request=120)
+        overlay.add_overlay(picture)
+        check = Gtk.Image(icon_name="object-select-symbolic", halign=Gtk.Align.END,
+                          valign=Gtk.Align.START, css_classes=["check"], visible=False)
+        overlay.add_overlay(check)
+        badge = "Já baixada" if done else " + ".join(k for k in kinds if k != "JPG")
+        if badge:
+            overlay.add_overlay(Gtk.Label(label=badge, halign=Gtk.Align.START,
+                                          valign=Gtk.Align.END, css_classes=["badge"]))
+        tile = Gtk.ToggleButton(child=overlay, sensitive=not done, halign=Gtk.Align.CENTER,
+                                valign=Gtk.Align.START, css_classes=["tile"],
+                                tooltip_text=f"{Path(group[0][1]).stem} · {' + '.join(kinds)}")
+        tile.connect("toggled", lambda t: (check.set_visible(t.get_active()), self.count_selected()))
+        tile.picture, tile.placeholder = picture, placeholder
+        return tile
+
+    def set_thumb(self, i, texture):
+        self.tiles[i].picture.set_paintable(texture)
+        self.tiles[i].placeholder.set_visible(False)
+
+    def selected(self):
+        return [i for i, t in enumerate(self.tiles) if t.get_active()]
+
+    def count_selected(self):
+        n = len(self.selected())
+        self.download_button.set_label(f"Baixar {n} foto{'s' if n != 1 else ''}" if n else "Baixar")
+        self.download_button.set_sensitive(n > 0)
+
+    def toggle(self, tiles):
+        free = [t for t in tiles if t.get_sensitive()]
+        state = not all(t.get_active() for t in free)
+        for t in free:
+            t.set_active(state)
+
+    def pick(self):
+        self.picks.put(self.selected())
+        self.busy("Preparando…")
+
+    def finished(self, count):
+        text = f"{count} arquivo{'s' if count != 1 else ''} novo{'s' if count != 1 else ''}"
+        self.message("Download concluído", text, "object-select-symbolic")
+        note = Gio.Notification.new("Sony Sync")
+        note.set_body(text)
+        self.get_application().send_notification(None, note)
+
+    # ---------- ajustes ----------
+
+    def choose_folder(self):
+        def chosen(dialog, result):
+            try:
+                self.dest = Path(dialog.select_folder_finish(result).get_path())
+            except GLib.Error:
+                return  # cancelado
+            self.folder.set_subtitle(GLib.markup_escape_text(str(self.dest)))
+        self.menu.popdown()
+        Gtk.FileDialog().select_folder(self, None, chosen)
+
+    def open_folder(self):
+        self.dest.mkdir(parents=True, exist_ok=True)
+        Gtk.FileLauncher.new(Gio.File.new_for_path(str(self.dest))).launch(self, None, None)
+
+    def ask_pair(self):
+        self.menu.popdown()
+        dialog = Adw.MessageDialog.new(self, "Parear câmera",
+            "1. Na câmera: MENU → Configuração → Conexão USB → Armazenam. massa\n"
+            "2. Conecte o cabo USB e ligue a câmera\n"
+            "3. Clique em Parear e digite sua senha")
+        dialog.add_response("cancel", "Cancelar")
+        dialog.add_response("pair", "Parear")
+        dialog.connect("response", lambda _, r: r == "pair" and self.start_pair())
+        dialog.present()
+
+    def start_pair(self):
+        def work():
+            try:
+                pair()
+            except Exception as e:
+                GLib.idle_add(self.message, "Não foi possível parear", str(e), "dialog-warning-symbolic")
+            else:
+                GLib.idle_add(self.message, "Câmera pareada",
+                              "Desconecte o cabo.\nDepois: MENU → Rede → Enviar p/ computador")
+            GLib.idle_add(self.pair_button.set_sensitive, True)
+        self.pair_button.set_sensitive(False)
+        self.busy("Pareando", "Aguarde a janela de senha…")
+        threading.Thread(target=work, daemon=True).start()
+
+
+if __name__ == "__main__":
+    app = Adw.Application(application_id="io.github.sonysync")
+    app.connect("activate", lambda a: (a.get_active_window() or Window(a)).present())
+    app.run()
