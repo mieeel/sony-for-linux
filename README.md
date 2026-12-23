@@ -54,7 +54,15 @@ Put the camera on the same Wi-Fi as your computer, open Sony Sync and choose **M
 
 ## Compatibility
 
-Tested with the **Sony a6400** on Omarchy. Other Sony cameras with *Send to Computer* may work but are untested.
+Sony Sync is meant for cameras with **Send to Computer** over Wi-Fi, the feature Sony's PlayMemories Home used.
+
+| Status | Cameras |
+|---|---|
+| Tested | α6400 |
+| Expected to work, untested | Other models with **Send to Computer** in their menu (many α, Cyber-shot and Handycam from the PlayMemories era) |
+| Not supported | ILCE-1, 1M2, 9M3, 7M4, 7SM3, 7RM5, 7C, 7CM2, 7CR, 6700, ZV-E1, ZV-E10, ZV-E10M2, ZV-1F, ZV-1M2, FX3, FX30, FX6 |
+
+The unsupported list comes from [Sony's support article](https://www.sony.com/electronics/support/articles/00047471) and its regional versions. Tried another model? Please open an issue.
 
 ## Privacy and security
 
