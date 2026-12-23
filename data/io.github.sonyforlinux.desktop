@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Sony Sync
+Name=Sony for Linux
 Comment=Import photos from your Sony camera over Wi-Fi
-Exec=sony-sync
-Icon=io.github.sonysync
+Exec=sony-for-linux
+Icon=io.github.sonyforlinux
 Categories=Graphics;

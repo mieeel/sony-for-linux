@@ -17,4 +17,4 @@ body:
     id: log
     attributes:
       label: Error details or terminal output
-      description: "Run `sony-sync` in a terminal. Remove personal information (and your pairing ID) before posting."
+      description: "Run `sony-for-linux` in a terminal. Remove personal information (and your pairing ID) before posting."

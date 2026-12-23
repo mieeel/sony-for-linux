@@ -23,7 +23,7 @@ PERIODS = {7: "Last 7 days", 30: "Last 30 days", 0: "All time"}  # days; 0 = no 
 
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app, title="Sony Sync", default_width=900, default_height=680)
+        super().__init__(application=app, title="Sony for Linux", default_width=900, default_height=680)
         self.dest = Path.home() / "Pictures/Sony"
         self.mode = CHOOSE
         self.picks = queue.Queue()  # UI selection -> camera thread
@@ -51,7 +51,7 @@ class Window(Gtk.ApplicationWindow):
 
     def build(self):
         """(Re)creates the interface in the current language."""
-        header = Adw.HeaderBar(title_widget=Gtk.Label(label="SONY SYNC", css_classes=["brand"]))
+        header = Adw.HeaderBar(title_widget=Gtk.Label(label="SONY FOR LINUX", css_classes=["brand"]))
         folder = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open photo folder"))
         folder.connect("clicked", lambda _widget: self.open_folder())
         header.pack_start(folder)
@@ -249,7 +249,7 @@ class Window(Gtk.ApplicationWindow):
             listen(self.receive)
         except OSError as e:
             GLib.idle_add(self.message, _("Network error"),
-                          _("Could not listen for the camera. Is Sony Sync already open?"), str(e))
+                          _("Could not listen for the camera. Is Sony for Linux already open?"), str(e))
 
     def receive(self, ip):
         # all camera I/O happens on this thread
@@ -448,7 +448,7 @@ class Window(Gtk.ApplicationWindow):
     def finished(self, count):
         text = _("New files: {}").format(count)
         self.message(_("Download complete"), text)
-        note = Gio.Notification.new("Sony Sync")
+        note = Gio.Notification.new("Sony for Linux")
         note.set_body(text)
         self.get_application().send_notification(None, note)
 

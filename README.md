@@ -1,10 +1,11 @@
 <div align="center">
 
-<img src="data/io.github.sonysync.svg" alt="" width="112">
+<img src="data/io.github.sonyforlinux.svg" alt="" width="112">
 
-# Sony Sync
+# sony-for-linux
 
 **Import photos from your Sony camera over Wi-Fi, on Linux.**
+An open-source alternative to Sony's **PlayMemories Home** for Windows.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Omarchy%20%7C%20Arch%20Linux-1793d1)
@@ -16,7 +17,7 @@ English · Português (Brasil) · Español
 
 </div>
 
-Sony's desktop software does not run on Linux. Sony Sync is a small native app that receives your photos when you pick **Send to Computer** on the camera.
+**PlayMemories Home**, the Windows program that receives photos sent over Wi-Fi by Sony cameras, does not run on Linux. sony-for-linux is a small native app that receives your photos when you pick **Send to Computer** on the camera.
 
 ## Features
 
@@ -37,11 +38,11 @@ Sony's desktop software does not run on Linux. Sony Sync is a small native app t
 Works on **Arch / Omarchy**, **Ubuntu 24.04+ / Debian 13+** and **Fedora**.
 
 ```bash
-git clone https://github.com/mieeel/sony-sync.git
+git clone https://github.com/mieeel/sony-sync.git sony-for-linux
 ```
 
 ```bash
-bash sony-sync/install.sh
+bash sony-for-linux/install.sh
 ```
 
 Run it again after `git pull` to update.
@@ -56,11 +57,11 @@ On Arch you can also build the package in [`packaging/aur`](packaging/aur) with 
 
 ## Everyday use
 
-Put the camera on the same Wi-Fi as your computer, open Sony Sync and choose **MENU → Network → Send to Computer** on the camera.
+Put the camera on the same Wi-Fi as your computer, open Sony for Linux and choose **MENU → Network → Send to Computer** on the camera.
 
 ## Compatibility
 
-Sony Sync is meant for cameras with **Send to Computer** over Wi-Fi, the feature Sony's PlayMemories Home used.
+Sony for Linux is meant for cameras with **Send to Computer** over Wi-Fi, the feature Sony's PlayMemories Home used.
 
 | Status | Cameras |
 |---|---|
@@ -82,16 +83,16 @@ The unsupported list comes from [Sony's support article](https://www.sony.com/el
 > [!WARNING]
 > The camera protocol (PTP/IP) is **not encrypted**. Someone on the same network could see your photos in transit or imitate your computer or camera. Use a network you trust, not public Wi-Fi.
 
-The installer also lets the logged-in user access Sony USB devices (`/etc/udev/rules.d/70-sony-sync.rules`).
+The installer also lets the logged-in user access Sony USB devices (`/etc/udev/rules.d/70-sony-for-linux.rules`).
 
 ## Uninstall
 
 ```bash
-rm -rf ~/.local/bin/sony-sync ~/.local/share/sony-sync ~/.local/share/fonts/sony-sync ~/.config/sony-sync ~/.local/share/applications/io.github.sonysync.desktop ~/.local/share/icons/hicolor/scalable/apps/io.github.sonysync.svg ~/.local/bin/sony-sync
+rm -rf ~/.local/bin/sony-for-linux ~/.local/share/sony-for-linux ~/.local/share/fonts/sony-for-linux ~/.config/sony-for-linux ~/.local/share/applications/io.github.sonyforlinux.desktop ~/.local/share/icons/hicolor/scalable/apps/io.github.sonyforlinux.svg ~/.local/bin/sony-for-linux
 ```
 
 ```bash
-sudo rm /etc/udev/rules.d/70-sony-sync.rules
+sudo rm /etc/udev/rules.d/70-sony-for-linux.rules
 ```
 
 ```bash
@@ -102,7 +103,14 @@ for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do sudo ufw delete allow pro
 
 Reports from other camera models are very welcome: open a [camera report](../../issues/new?template=camera-report.yml).
 
-The code is in `sonysync/`: `camera.py`, `network.py` and `pairing.py` talk to the camera, `ui.py` is the window and `i18n.py` holds the translations. Run the tests (no camera needed) with `python -m pytest`.
+The code is in `sonyforlinux/`: `camera.py`, `network.py` and `pairing.py` talk to the camera, `ui.py` is the window and `i18n.py` holds the translations. Run the tests (no camera needed) with `python -m pytest`.
+
+## Keywords
+
+Sony camera Linux app · Sony Wi-Fi photo transfer on Linux · PlayMemories Home for Linux · PlayMemories Home alternative · Sony Imaging Edge alternative for Linux · Send to Computer · wireless photo import · download photos from Sony camera · Sony Alpha a6400 Linux · ILCE-6400 · Cyber-shot · Handycam · PTP/IP · libgphoto2 · GTK4 · libadwaita · Omarchy · Arch Linux · Ubuntu · Debian · Fedora
+
+**Em português:** baixar fotos da câmera Sony no Linux por Wi-Fi, PlayMemories Home para Linux, transferir fotos sem cabo.
+**En español:** descargar fotos de la cámara Sony en Linux por Wi-Fi, PlayMemories Home para Linux, transferir fotos sin cable.
 
 ## Credits and license
 

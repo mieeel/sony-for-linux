@@ -1,5 +1,5 @@
 # Maintainer: miel
-pkgname=sony-sync-git
+pkgname=sony-for-linux-git
 pkgver=1.0.0
 pkgrel=1
 pkgdesc="Import photos from Sony cameras over Wi-Fi"
@@ -8,35 +8,35 @@ url="https://github.com/mieeel/sony-sync"
 license=('MIT' 'LGPL-2.1-or-later')
 depends=('python' 'python-gobject' 'python-gphoto2' 'gtk4' 'libadwaita' 'libusb')
 makedepends=('git' 'gcc')
-provides=('sony-sync')
-conflicts=('sony-sync')
-install=sony-sync.install
-source=("sony-sync::git+$url.git")
+provides=('sony-for-linux')
+conflicts=('sony-for-linux')
+install=sony-for-linux.install
+source=("sony-for-linux::git+$url.git")
 sha256sums=('SKIP')
 
 pkgver() {
-  cd sony-sync
+  cd sony-for-linux
   printf '1.0.0.r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 build() {
-  cd sony-sync
+  cd sony-for-linux
   gcc $CFLAGS $LDFLAGS third_party/sony-guid-setter.c -o sony-guid-setter -lusb-1.0
 }
 
 package() {
-  cd sony-sync
-  install -d "$pkgdir/usr/lib/sony-sync/sonysync"
-  install -m644 sonysync/*.py sonysync/style.css "$pkgdir/usr/lib/sony-sync/sonysync/"
-  install -m755 sony-guid-setter "$pkgdir/usr/lib/sony-sync/"
-  install -Dm755 /dev/stdin "$pkgdir/usr/bin/sony-sync" <<'WRAPPER'
+  cd sony-for-linux
+  install -d "$pkgdir/usr/lib/sony-for-linux/sonyforlinux"
+  install -m644 sonyforlinux/*.py sonyforlinux/style.css "$pkgdir/usr/lib/sony-for-linux/sonyforlinux/"
+  install -m755 sony-guid-setter "$pkgdir/usr/lib/sony-for-linux/"
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/sony-for-linux" <<'WRAPPER'
 #!/bin/sh
-PYTHONPATH=/usr/lib/sony-sync exec /usr/bin/python -P -m sonysync "$@"
+PYTHONPATH=/usr/lib/sony-for-linux exec /usr/bin/python -P -m sonyforlinux "$@"
 WRAPPER
-  install -Dm644 data/io.github.sonysync.desktop -t "$pkgdir/usr/share/applications/"
-  install -Dm644 data/io.github.sonysync.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
-  install -Dm644 data/70-sony-sync.rules -t "$pkgdir/usr/lib/udev/rules.d/"
-  install -Dm644 fonts/*/*.ttf -t "$pkgdir/usr/share/fonts/sony-sync/"
+  install -Dm644 data/io.github.sonyforlinux.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 data/io.github.sonyforlinux.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm644 data/70-sony-for-linux.rules -t "$pkgdir/usr/lib/udev/rules.d/"
+  install -Dm644 fonts/*/*.ttf -t "$pkgdir/usr/share/fonts/sony-for-linux/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 third_party/LICENSE.LGPL-2.1 -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

@@ -24,8 +24,8 @@ STRINGS = {
             'Download cancelado',
         'The remaining photos will continue automatically.':
             'As fotos que faltam continuam automaticamente.',
-        'Could not listen for the camera. Is Sony Sync already open?':
-            'Não foi possível procurar a câmera. O Sony Sync já está aberto?',
+        'Could not listen for the camera. Is Sony for Linux already open?':
+            'Não foi possível procurar a câmera. O Sony for Linux já está aberto?',
         'Cannot write to the folder':
             'Não é possível gravar na pasta',
         'Choose another folder in Settings.':
@@ -166,8 +166,8 @@ STRINGS = {
             'Descarga cancelada',
         'The remaining photos will continue automatically.':
             'Las fotos restantes continuarán automáticamente.',
-        'Could not listen for the camera. Is Sony Sync already open?':
-            'No se pudo buscar la cámara. ¿Sony Sync ya está abierto?',
+        'Could not listen for the camera. Is Sony for Linux already open?':
+            'No se pudo buscar la cámara. ¿Sony for Linux ya está abierto?',
         'Cannot write to the folder':
             'No se puede escribir en la carpeta',
         'Choose another folder in Settings.':

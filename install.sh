@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sony Sync installer for Arch/Omarchy, Ubuntu/Debian and Fedora (run again to update)
+# Sony for Linux installer for Arch/Omarchy, Ubuntu/Debian and Fedora (run again to update)
 set -eu
 [ "$(id -u)" -ne 0 ] || { echo "Run as your normal user, not root." >&2; exit 1; }
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -25,7 +25,7 @@ import sys, gi
 gi.require_version("Gtk", "4.0"); gi.require_version("Adw", "1")
 from gi.repository import Gtk
 if sys.version_info < (3, 11) or (Gtk.get_major_version(), Gtk.get_minor_version()) < (4, 10):
-    sys.exit("Sony Sync needs Python 3.11+ and GTK 4.10+ (Ubuntu 24.04 or newer).")
+    sys.exit("Sony for Linux needs Python 3.11+ and GTK 4.10+ (Ubuntu 24.04 or newer).")
 '
 
 # accept the camera announcement from local networks only
@@ -41,27 +41,34 @@ done
 if command -v ufw >/dev/null; then sudo ufw delete allow 1900/udp >/dev/null 2>&1 || true; fi
 
 # let the logged-in user talk to Sony USB devices, so pairing needs no root
-sudo install -Dm644 "$SRC/data/70-sony-sync.rules" /etc/udev/rules.d/70-sony-sync.rules
+sudo install -Dm644 "$SRC/data/70-sony-for-linux.rules" /etc/udev/rules.d/70-sony-for-linux.rules
 sudo udevadm control --reload 2>/dev/null || true
 
-APP="$HOME/.local/share/sony-sync"
-mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/fonts/sony-sync"
+APP="$HOME/.local/share/sony-for-linux"
+mkdir -p "$APP" "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/share/fonts/sony-for-linux"
 /usr/bin/python3 -m venv --clear --system-site-packages "$APP/venv"
 "$APP/venv/bin/pip" install --quiet $PIP_FLAGS gphoto2==2.6.4
 gcc -O2 "$SRC/third_party/sony-guid-setter.c" -o "$APP/sony-guid-setter" -lusb-1.0
 
-rm -rf "$APP/sonysync"
-cp -r "$SRC/sonysync" "$APP/sonysync"
-rm -rf "$APP/sonysync/__pycache__"
-cat > "$HOME/.local/bin/sony-sync" <<WRAPPER
+rm -rf "$APP/sonyforlinux"
+cp -r "$SRC/sonyforlinux" "$APP/sonyforlinux"
+rm -rf "$APP/sonyforlinux/__pycache__"
+cat > "$HOME/.local/bin/sony-for-linux" <<WRAPPER
 #!/bin/sh
-PYTHONPATH="$APP" exec "$APP/venv/bin/python" -P -m sonysync "\$@"
+PYTHONPATH="$APP" exec "$APP/venv/bin/python" -P -m sonyforlinux "\$@"
 WRAPPER
-chmod +x "$HOME/.local/bin/sony-sync"
+chmod +x "$HOME/.local/bin/sony-for-linux"
 
-cp "$SRC"/fonts/*/*.ttf "$HOME/.local/share/fonts/sony-sync/"
-fc-cache -f "$HOME/.local/share/fonts/sony-sync"
-sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/sony-sync\"|" "$SRC/data/io.github.sonysync.desktop" \
-    > "$HOME/.local/share/applications/io.github.sonysync.desktop"
-install -Dm644 "$SRC/data/io.github.sonysync.svg" -t "$HOME/.local/share/icons/hicolor/scalable/apps/"
-echo "Done. Open your app launcher and search for Sony Sync."
+cp "$SRC"/fonts/*/*.ttf "$HOME/.local/share/fonts/sony-for-linux/"
+fc-cache -f "$HOME/.local/share/fonts/sony-for-linux"
+sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/sony-for-linux\"|" "$SRC/data/io.github.sonyforlinux.desktop" \
+    > "$HOME/.local/share/applications/io.github.sonyforlinux.desktop"
+install -Dm644 "$SRC/data/io.github.sonyforlinux.svg" -t "$HOME/.local/share/icons/hicolor/scalable/apps/"
+# remove what was installed under the old name (settings are moved, photos stay)
+OLD="$HOME/.config/sony-sync"
+if [ -d "$OLD" ] && [ ! -e "$HOME/.config/sony-for-linux" ]; then mv "$OLD" "$HOME/.config/sony-for-linux"; fi
+rm -rf "$HOME/.local/share/sony-sync" "$HOME/.local/share/fonts/sony-sync" "$HOME/.local/bin/sony-sync" \
+    "$HOME/.local/share/applications/io.github.sonysync.desktop" \
+    "$HOME/.local/share/icons/hicolor/scalable/apps/io.github.sonysync.svg"
+sudo rm -f /etc/udev/rules.d/70-sony-sync.rules
+echo "Done. Open your app launcher and search for Sony for Linux."

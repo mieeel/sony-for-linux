@@ -5,7 +5,7 @@ from pathlib import Path
 import gphoto2 as gp
 import pytest
 
-from sonysync import camera, errors, i18n, network, pairing
+from sonyforlinux import camera, errors, i18n, network, pairing
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -77,7 +77,7 @@ def test_pairing_ids_are_unique():
 
 def test_every_text_is_translated():
     used = set()
-    for path in (ROOT / "sonysync").glob("*.py"):
+    for path in (ROOT / "sonyforlinux").glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             # every literal passed to _()
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_" \
