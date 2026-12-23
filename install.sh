@@ -23,6 +23,10 @@ APP="$HOME/.local/share/sony-sync"
 "$APP/venv/bin/pip" install --quiet --only-binary=:all: gphoto2==2.6.4
 gcc -O2 "$SRC/third_party/sony-guid-setter.c" -o "$APP/sony-guid-setter" -lusb-1.0
 
+mkdir -p "$HOME/.local/share/fonts/sony-sync"
+cp "$SRC"/fonts/*/*.ttf "$HOME/.local/share/fonts/sony-sync/"
+fc-cache -f "$HOME/.local/share/fonts/sony-sync"
+
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
 install -m755 "$SRC/sony-sync" "$HOME/.local/bin/sony-sync"
 sed -i "1s|.*|#!$APP/venv/bin/python|" "$HOME/.local/bin/sony-sync"

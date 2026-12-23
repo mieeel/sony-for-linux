@@ -81,7 +81,7 @@ The installer also lets the logged-in user access Sony USB devices (`/etc/udev/r
 ## Uninstall
 
 ```bash
-rm -rf ~/.local/bin/sony-sync ~/.local/share/sony-sync ~/.config/sony-sync ~/.local/share/applications/io.github.sonysync.desktop
+rm -rf ~/.local/bin/sony-sync ~/.local/share/sony-sync ~/.local/share/fonts/sony-sync ~/.config/sony-sync ~/.local/share/applications/io.github.sonysync.desktop
 ```
 
 ```bash
@@ -97,5 +97,7 @@ for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do sudo ufw delete allow pro
 Released under the [MIT License](LICENSE).
 
 `third_party/sony-guid-setter.c` is © Clemens Fruhwirth and libusb contributors, from [falk0069/sony-pm-alt](https://github.com/falk0069/sony-pm-alt), modified here, under [LGPL-2.1-or-later](third_party/LICENSE.LGPL-2.1).
+
+Fonts in `fonts/` (Lora, Poppins, DM Mono) are under the SIL Open Font License; see each `OFL.txt`.
 
 Not affiliated with or endorsed by Sony.

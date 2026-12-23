@@ -20,6 +20,10 @@ LANGUAGES = {"en": "English", "pt": "Português (Brasil)", "es": "Español"}
 # English text is the key; {} are placeholders
 STRINGS = {
     "pt": {
+        'On the camera, choose MENU → Network → Send to Computer.':
+            'Na câmera, escolha MENU → Rede → Enviar p/ computador.',
+        'Both on the same trusted Wi-Fi.':
+            'Ambos no mesmo Wi-Fi confiável.',
         'Choose':
             'Escolher',
         'Today only':
@@ -52,18 +56,6 @@ STRINGS = {
             'Pronto para importar',
         'Pair your camera first':
             'Primeiro, pareie a câmera',
-        'Same Wi-Fi':
-            'Mesmo Wi-Fi',
-        'Camera and computer on a trusted network':
-            'Câmera e computador numa rede confiável',
-        'On the camera':
-            'Na câmera',
-        'MENU → Network → Send to Computer':
-            'MENU → Rede → Enviar p/ computador',
-        'Here':
-            'Aqui',
-        'Your photos show up automatically':
-            'As fotos aparecem automaticamente',
         'Looking for the camera…':
             'Procurando a câmera…',
         'Select all':
@@ -116,6 +108,10 @@ STRINGS = {
             'Falha no pareamento. Desconecte a câmera, conecte de novo e tente outra vez.',
     },
     "es": {
+        'On the camera, choose MENU → Network → Send to Computer.':
+            'En la cámara, elige MENU → Red → Enviar a ordenador.',
+        'Both on the same trusted Wi-Fi.':
+            'Ambos en la misma Wi-Fi de confianza.',
         'Choose':
             'Elegir',
         'Today only':
@@ -148,18 +144,6 @@ STRINGS = {
             'Listo para importar',
         'Pair your camera first':
             'Primero, vincula la cámara',
-        'Same Wi-Fi':
-            'Misma red Wi-Fi',
-        'Camera and computer on a trusted network':
-            'Cámara y computadora en una red de confianza',
-        'On the camera':
-            'En la cámara',
-        'MENU → Network → Send to Computer':
-            'MENU → Red → Enviar a ordenador',
-        'Here':
-            'Aquí',
-        'Your photos show up automatically':
-            'Las fotos aparecen automáticamente',
         'Looking for the camera…':
             'Buscando la cámara…',
         'Select all':
@@ -419,16 +403,55 @@ def listen(on_camera):
 CHOOSE, TODAY, ALL = range(3)
 MODES = ["Choose", "Today only", "All"]
 
+# warm paper, ink and terracotta; serif titles, sans controls, mono details
 CSS = """
-.hero-icon { padding: 28px; border-radius: 999px; background: alpha(@accent_bg_color, 0.15); color: @accent_color; }
-.tile { padding: 4px; border-radius: 14px; background: none; box-shadow: none; border: 2px solid transparent; }
-.tile:hover { background: alpha(currentColor, 0.07); }
-.tile:checked { border-color: @accent_bg_color; background: alpha(@accent_bg_color, 0.18); }
-.thumb { border-radius: 9px; background: alpha(currentColor, 0.08); }
-.check { margin: 6px; padding: 3px; border-radius: 999px; background: @accent_bg_color; color: @accent_fg_color; }
-.badge { margin: 6px; padding: 1px 7px; border-radius: 6px; background: rgba(0,0,0,0.65); color: white; font-size: 0.75em; font-weight: bold; }
-.preview { border-radius: 14px; }
-progressbar trough, progressbar progress { min-height: 10px; border-radius: 999px; }
+@define-color window_bg_color #FAF9F5;
+@define-color window_fg_color #141413;
+@define-color view_bg_color #FAF9F5;
+@define-color view_fg_color #141413;
+@define-color popover_bg_color #FFFFFF;
+@define-color popover_fg_color #141413;
+@define-color dialog_bg_color #FAF9F5;
+@define-color dialog_fg_color #141413;
+@define-color card_bg_color #FFFFFF;
+@define-color accent_bg_color #D97757;
+@define-color accent_fg_color #FFFFFF;
+@define-color accent_color #B4573A;
+
+window, popover, button, row { font-family: Poppins, sans-serif; }
+headerbar { background: @window_bg_color; box-shadow: none; border: none; }
+.brand, .meta { font-family: "DM Mono", "JetBrains Mono", monospace; font-size: 11px; letter-spacing: 0.08em; color: alpha(@window_fg_color, 0.55); }
+.display, .heading-serif, .body-serif, dialog .title-2, messagedialog .title-2 { font-family: Lora, serif; font-weight: 500; }
+.display { font-size: 44px; letter-spacing: -0.02em; }
+.heading-serif { font-size: 24px; }
+.body-serif { font-size: 16px; font-weight: 400; color: alpha(@window_fg_color, 0.72); }
+.dot { min-width: 8px; min-height: 8px; border-radius: 999px; background: @accent_bg_color; }
+
+button { border-radius: 10px; font-weight: 500; }
+button.primary, button.cta { padding: 10px 24px; }
+button.primary { background: #141413; color: #FAF9F5; }
+button.primary:hover { background: #33332F; }
+button.cta { background: #D97757; color: #FFFFFF; border-radius: 999px; }
+button.cta:hover { background: #C4664A; }
+button.outline { padding: 9px 24px; background: none; box-shadow: inset 0 0 0 1px #D9D6CA; }
+button.quiet { background: none; box-shadow: none; color: alpha(@window_fg_color, 0.65); border-radius: 999px; }
+button.quiet:hover { background: #E8E6DC; color: @window_fg_color; }
+
+.segmented { background: #E8E6DC; border-radius: 999px; padding: 4px; }
+.segmented button { background: none; box-shadow: none; border-radius: 999px; padding: 6px 18px; }
+.segmented button:checked { background: #141413; color: #FAF9F5; }
+
+.tile { padding: 3px; border-radius: 13px; background: none; box-shadow: none; border: 2px solid transparent; }
+.tile:hover { border-color: #E8E6DC; background: none; }
+.tile:checked { border-color: #D97757; background: none; }
+.thumb { border-radius: 8px; background: #E8E6DC; }
+.check { margin: 6px; padding: 3px; border-radius: 999px; background: #D97757; color: #FFFFFF; }
+.badge { margin: 6px; padding: 1px 7px; border-radius: 6px; background: rgba(20,20,19,0.75); color: #FAF9F5; font-family: "DM Mono", monospace; font-size: 10px; }
+.floating { background: #FFFFFF; border: 1px solid #E8E6DC; border-radius: 999px; padding: 6px; box-shadow: 0 8px 28px rgba(20,20,19,0.14); }
+.preview { border-radius: 16px; }
+progressbar trough, progressbar progress { min-height: 4px; border-radius: 999px; border: none; }
+progressbar trough { background: #E8E6DC; }
+progressbar progress { background: #D97757; }
 """
 
 
@@ -464,6 +487,7 @@ class Window(Gtk.ApplicationWindow):
         self.pending = []  # still to download if the connection drops
         self.tiles, self.textures = [], {}
 
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
         css = Gtk.CssProvider()
         css.load_from_data(CSS.encode())
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
@@ -477,7 +501,7 @@ class Window(Gtk.ApplicationWindow):
 
     def build(self):
         """(Re)creates the interface in the current language."""
-        header = Adw.HeaderBar()
+        header = Adw.HeaderBar(title_widget=Gtk.Label(label="SONY SYNC", css_classes=["brand"]))
         folder = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open photo folder"))
         folder.connect("clicked", lambda _widget: self.open_folder())
         header.pack_start(folder)
@@ -499,23 +523,17 @@ class Window(Gtk.ApplicationWindow):
             GLib.idle_add(self.build)
 
     def page(self, *children):
-        box = column(*children, spacing=16, valign=Gtk.Align.CENTER, margin_top=24, margin_bottom=24,
-                     margin_start=24, margin_end=24)
-        return Gtk.ScrolledWindow(child=Adw.Clamp(child=box, maximum_size=460),
+        box = column(*children, spacing=18, valign=Gtk.Align.CENTER, margin_top=32, margin_bottom=48,
+                     margin_start=32, margin_end=32)
+        return Gtk.ScrolledWindow(child=Adw.Clamp(child=box, maximum_size=480),
                                   hscrollbar_policy=Gtk.PolicyType.NEVER)
 
     def home_page(self):
-        icon = Gtk.Image(icon_name="camera-photo-symbolic", pixel_size=64,
-                         halign=Gtk.Align.CENTER, css_classes=["hero-icon"])
-        steps = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
-        for n, (title, sub) in enumerate(((_("Same Wi-Fi"), _("Camera and computer on a trusted network")),
-                                          (_("On the camera"), _("MENU → Network → Send to Computer")),
-                                          (_("Here"), _("Your photos show up automatically"))), 1):
-            row = Adw.ActionRow(title=title, subtitle=sub)
-            row.add_prefix(Gtk.Label(label=str(n), css_classes=["title-3", "accent"]))
-            steps.append(row)
-
-        modes = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["linked"])
+        if "guid" not in config:
+            return self.page(label(_("Pair your camera first"), "display"),
+                             label(_("Only once, with a USB cable"), "body-serif"),
+                             button(_("Pair camera"), self.ask_pair, "primary"))
+        modes = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=14, css_classes=["segmented"])
         first = None
         for i, name in enumerate(MODES):
             toggle = Gtk.ToggleButton(label=_(name), group=first, active=i == self.mode)
@@ -523,42 +541,44 @@ class Window(Gtk.ApplicationWindow):
             first = first or toggle
             modes.append(toggle)
 
-        waiting = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
-        if "guid" not in config:
-            return self.page(icon, label(_("Pair your camera first"), "title-1"),
-                             label(_("Only once, with a USB cable"), "dim-label"),
-                             button(_("Pair camera"), self.ask_pair, "suggested-action", "pill"))
-        waiting.append(Gtk.Spinner(spinning=True))
-        waiting.append(label(_("Looking for the camera…"), "dim-label"))
-        return self.page(icon, label(_("Ready to import"), "title-1"), steps, modes, waiting)
+        waiting = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=14)
+        waiting.append(Gtk.Box(valign=Gtk.Align.CENTER, css_classes=["dot"]))
+        waiting.append(Gtk.Label(label=_("Looking for the camera…").upper(), css_classes=["meta"]))
+        return self.page(label(_("Ready to import"), "display"),
+                         label(_("On the camera, choose MENU → Network → Send to Computer."), "body-serif"),
+                         modes, waiting,
+                         label(_("Both on the same trusted Wi-Fi.").upper(), "meta"))
 
     def choose_page(self):
-        self.days = column(spacing=18, margin_top=18, margin_bottom=18, margin_start=18, margin_end=18)
-        bar = Gtk.ActionBar()
-        bar.pack_start(button(_("Cancel"), lambda: self.picks.put([])))
-        bar.pack_start(button(_("Select all"), lambda: self.toggle(self.tiles), "flat"))
-        self.download_button = button(_("Download"), self.pick, "suggested-action", "pill")
-        bar.pack_end(self.download_button)
-        return column(Gtk.ScrolledWindow(child=self.days, vexpand=True,
-                                         hscrollbar_policy=Gtk.PolicyType.NEVER), bar)
+        self.days = column(spacing=28, margin_top=8, margin_bottom=96, margin_start=28, margin_end=28)
+        bar = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER, valign=Gtk.Align.END,
+                      margin_bottom=20, css_classes=["floating"])
+        bar.append(button(_("Cancel"), lambda: self.picks.put([]), "quiet"))
+        bar.append(button(_("Select all"), lambda: self.toggle(self.tiles), "quiet"))
+        self.download_button = button(_("Download"), self.pick, "cta")
+        bar.append(self.download_button)
+        scroll = Gtk.ScrolledWindow(child=Adw.Clamp(child=self.days, maximum_size=1200),
+                                    hscrollbar_policy=Gtk.PolicyType.NEVER)
+        overlay = Gtk.Overlay(child=scroll)
+        overlay.add_overlay(bar)
+        return overlay
 
     def progress_page(self):
-        self.preview = Gtk.Picture(can_shrink=True, width_request=360, height_request=240,
+        self.preview = Gtk.Picture(can_shrink=True, width_request=420, height_request=280,
                                    halign=Gtk.Align.CENTER, css_classes=["preview"],
                                    overflow=Gtk.Overflow.HIDDEN)
-        self.progress_title = label("", "title-2")
+        self.progress_title = label("", "heading-serif")
         self.bar = Gtk.ProgressBar()
-        self.progress_detail = label("", "dim-label", "numeric")
+        self.progress_detail = label("", "meta", "numeric")
         return self.page(self.preview, self.progress_title, self.bar, self.progress_detail)
 
     def result_page(self):
-        self.result_icon = Gtk.Image(pixel_size=64, halign=Gtk.Align.CENTER, css_classes=["hero-icon"])
-        self.result_title = label("", "title-1")
-        self.result_text = label("", "dim-label")
-        buttons = Gtk.Box(spacing=12, halign=Gtk.Align.CENTER)
-        buttons.append(button(_("Back"), self.ready, "pill"))
-        buttons.append(button(_("Open folder"), self.open_folder, "suggested-action", "pill"))
-        return self.page(self.result_icon, self.result_title, self.result_text, buttons)
+        self.result_title = label("", "display")
+        self.result_text = label("", "body-serif")
+        buttons = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_top=14)
+        buttons.append(button(_("Back"), self.ready, "outline"))
+        buttons.append(button(_("Open folder"), self.open_folder, "primary"))
+        return self.page(self.result_title, self.result_text, buttons)
 
     def settings_button(self):
         group = Adw.PreferencesGroup(width_request=340, margin_top=6, margin_bottom=6,
@@ -581,8 +601,7 @@ class Window(Gtk.ApplicationWindow):
         self.menu = Gtk.Popover(child=group)
         return Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text=_("Settings"), popover=self.menu)
 
-    def message(self, title, text, icon="camera-photo-symbolic"):
-        self.result_icon.set_from_icon_name(icon)
+    def message(self, title, text):
         self.result_title.set_label(title)
         self.result_text.set_label(text)
         self.stack.set_visible_child_name("result")
@@ -607,7 +626,7 @@ class Window(Gtk.ApplicationWindow):
         try:
             listen(self.receive)
         except OSError as e:
-            GLib.idle_add(self.message, _("Network error"), str(e), "dialog-warning-symbolic")
+            GLib.idle_add(self.message, _("Network error"), str(e))
 
     def receive(self, ip):
         # all camera I/O happens on this thread
@@ -623,7 +642,7 @@ class Window(Gtk.ApplicationWindow):
                 camera.exit()
         except Exception as e:  # data from the network must never kill the listener
             hint = "\n" + _("Choose “Send to Computer” again to continue.") if self.pending else ""
-            GLib.idle_add(self.message, _("Connection failed"), f"{e}{hint}", "dialog-warning-symbolic")
+            GLib.idle_add(self.message, _("Connection failed"), f"{e}{hint}")
         finally:
             self.set_working(False)
 
@@ -717,8 +736,10 @@ class Window(Gtk.ApplicationWindow):
             if group[0][2] != day:
                 day, tiles = group[0][2], []
                 head = Gtk.Box(spacing=12)
-                head.append(Gtk.Label(label=day_name(day), css_classes=["title-3"], hexpand=True, xalign=0))
-                head.append(button(_("Select day"), lambda t=tiles: self.toggle(t), "flat"))
+                head.append(Gtk.Label(label=day_name(day), css_classes=["heading-serif"]))
+                head.append(Gtk.Label(label=f"{sum(g[0][2] == day for g in groups):02}", css_classes=["meta"],
+                                      hexpand=True, xalign=0))
+                head.append(button(_("Select day"), lambda t=tiles: self.toggle(t), "quiet"))
                 flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
                                    min_children_per_line=2, max_children_per_line=20,
                                    row_spacing=6, column_spacing=6)
@@ -762,7 +783,7 @@ class Window(Gtk.ApplicationWindow):
     def count_selected(self):
         n = len(self.selected())
         self.download_button.set_label(_("Download ({})").format(n) if n else _("Download"))
-        self.download_button.set_sensitive(n > 0)
+        self.download_button.set_visible(n > 0)
 
     def toggle(self, tiles):
         free = [t for t in tiles if t.get_sensitive()]
@@ -776,7 +797,7 @@ class Window(Gtk.ApplicationWindow):
 
     def finished(self, count):
         text = _("New files: {}").format(count)
-        self.message(_("Download complete"), text, "object-select-symbolic")
+        self.message(_("Download complete"), text)
         note = Gio.Notification.new("Sony Sync")
         note.set_body(text)
         self.get_application().send_notification(None, note)
@@ -813,7 +834,7 @@ class Window(Gtk.ApplicationWindow):
             try:
                 pair()
             except Exception as e:
-                GLib.idle_add(self.message, _("Could not pair"), str(e), "dialog-warning-symbolic")
+                GLib.idle_add(self.message, _("Could not pair"), str(e))
             else:
                 GLib.idle_add(self.paired)
             GLib.idle_add(lambda: self.pair_button.set_sensitive(True) and False)
@@ -823,8 +844,7 @@ class Window(Gtk.ApplicationWindow):
 
     def paired(self):
         self.build()
-        self.message(_("Camera paired"), _("Unplug the cable, then use Send to Computer on the camera."),
-                     "object-select-symbolic")
+        self.message(_("Camera paired"), _("Unplug the cable, then use Send to Computer on the camera."))
 
 
 if __name__ == "__main__":
