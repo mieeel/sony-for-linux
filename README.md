@@ -18,7 +18,7 @@ Sony's desktop software does not run on Linux. Sony Sync is a small native app t
 
 ## Features
 
-- 🖼️ Thumbnails grouped by day: download only what you want
+- 🖼️ Thumbnails grouped by day, for the last 7 days, 30 days or all time: download only what you want
 - ⚡ Or grab today's shots, or everything, automatically
 - 🎞️ JPEG and RAW (`.ARW`) kept together
 - ✅ Shows what is already saved, and never deletes anything from the camera

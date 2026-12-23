@@ -20,6 +20,16 @@ LANGUAGES = {"en": "English", "pt": "Português (Brasil)", "es": "Español"}
 # English text is the key; {} are placeholders
 STRINGS = {
     "pt": {
+        'Last 7 days':
+            'Últimos 7 dias',
+        'Last 30 days':
+            'Últimos 30 dias',
+        'All time':
+            'Todo o período',
+        'No photos in this period':
+            'Nenhuma foto neste período',
+        'Reading the card… {}':
+            'Lendo o cartão… {}',
         'On the camera, choose MENU → Network → Send to Computer.':
             'Na câmera, escolha MENU → Rede → Enviar p/ computador.',
         'Both on the same trusted Wi-Fi.':
@@ -108,6 +118,16 @@ STRINGS = {
             'Falha no pareamento. Desconecte a câmera, conecte de novo e tente outra vez.',
     },
     "es": {
+        'Last 7 days':
+            'Últimos 7 días',
+        'Last 30 days':
+            'Últimos 30 días',
+        'All time':
+            'Todo el período',
+        'No photos in this period':
+            'No hay fotos en este período',
+        'Reading the card… {}':
+            'Leyendo la tarjeta… {}',
         'On the camera, choose MENU → Network → Send to Computer.':
             'En la cámara, elige MENU → Red → Enviar a ordenador.',
         'Both on the same trusted Wi-Fi.':
@@ -302,6 +322,14 @@ def list_files(camera, folder="/", depth=0):
             yield from list_files(camera, f"{folder.rstrip('/')}/{name}", depth + 1)
 
 
+def recent(files, days):
+    """Files from the last `days` days, today included (0 keeps everything)."""
+    if not days:
+        return files
+    first = datetime.date.today() - datetime.timedelta(days=days - 1)
+    return [f for f in files if f[2] >= first]
+
+
 def shots(files):
     """Groups the JPEG and RAW of the same shot; newest first."""
     groups = {}
@@ -404,6 +432,7 @@ def listen(on_camera):
 
 CHOOSE, TODAY, ALL = range(3)
 MODES = ["Choose", "Today only", "All"]
+PERIODS = {7: "Last 7 days", 30: "Last 30 days", 0: "All time"}  # days; 0 = no limit
 
 # warm paper, ink and terracotta; serif titles, sans controls, mono details
 CSS = """
@@ -442,6 +471,9 @@ button.quiet:hover { background: #E8E6DC; color: @window_fg_color; }
 .segmented { background: #E8E6DC; border-radius: 999px; padding: 4px; }
 .segmented button { background: none; box-shadow: none; border-radius: 999px; padding: 6px 18px; }
 .segmented button:checked { background: #141413; color: #FAF9F5; }
+.segmented.small { background: none; }
+.segmented.small button { font-size: 12px; padding: 3px 12px; }
+.segmented.small button:checked { background: #E8E6DC; color: #141413; }
 
 .tile { padding: 3px; border-radius: 13px; background: none; box-shadow: none; border: 2px solid transparent; }
 .tile:hover { border-color: #E8E6DC; background: none; }
@@ -536,10 +568,21 @@ class Window(Gtk.ApplicationWindow):
                              label(_("Only once, with a USB cable"), "body-serif"),
                              button(_("Pair camera"), self.ask_pair, "primary"))
         modes = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=14, css_classes=["segmented"])
+        periods = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["segmented", "small"],
+                          visible=self.mode == CHOOSE)
+        previous = None
+        for days, name in PERIODS.items():
+            toggle = Gtk.ToggleButton(label=_(name), group=previous,
+                                      active=days == config.get("days", 30))
+            toggle.connect("toggled", lambda t, d=days: t.get_active() and save_config(days=d))
+            previous = previous or toggle
+            periods.append(toggle)
+
         first = None
         for i, name in enumerate(MODES):
             toggle = Gtk.ToggleButton(label=_(name), group=first, active=i == self.mode)
-            toggle.connect("toggled", lambda t, i=i: t.get_active() and setattr(self, "mode", i))
+            toggle.connect("toggled", lambda t, i=i: t.get_active() and (
+                setattr(self, "mode", i), periods.set_visible(i == CHOOSE)))
             first = first or toggle
             modes.append(toggle)
 
@@ -548,7 +591,7 @@ class Window(Gtk.ApplicationWindow):
         waiting.append(Gtk.Label(label=_("Looking for the camera…").upper(), css_classes=["meta"]))
         return self.page(label(_("Ready to import"), "display"),
                          label(_("On the camera, choose MENU → Network → Send to Computer."), "body-serif"),
-                         modes, waiting,
+                         modes, periods, waiting,
                          label(_("Both on the same trusted Wi-Fi.").upper(), "meta"))
 
     def choose_page(self):
@@ -654,7 +697,11 @@ class Window(Gtk.ApplicationWindow):
         GLib.idle_add(lambda: self.language.set_sensitive(not working) and False)
 
     def transfer(self, camera, dest, mode):
-        files = list(list_files(camera))
+        files = []
+        for f in list_files(camera):
+            files.append(f)
+            if len(files) % 25 == 0:
+                GLib.idle_add(self.busy, _("Camera found"), _("Reading the card… {}").format(len(files)))
         if self.pending:
             wanted = [f for f in files if f in self.pending]
         elif mode == TODAY:
@@ -662,7 +709,11 @@ class Window(Gtk.ApplicationWindow):
         elif mode == ALL:
             wanted = files
         else:
-            wanted = self.ask_user(camera, dest, shots(files))
+            groups = shots(recent(files, config.get("days", 30)))
+            if not groups:
+                GLib.idle_add(self.message, _("No photos in this period"), "")
+                return
+            wanted = self.ask_user(camera, dest, groups)
             if not wanted:
                 GLib.idle_add(self.ready)
                 return
