@@ -38,7 +38,7 @@ English · Português (Brasil) · Español
 Works on **Arch / Omarchy**, **Ubuntu 24.04+ / Debian 13+** and **Fedora**.
 
 ```bash
-git clone https://github.com/mieeel/sony-sync.git sony-for-linux
+git clone https://github.com/mieeel/sony-for-linux.git
 ```
 
 ```bash
