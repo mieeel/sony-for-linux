@@ -320,8 +320,10 @@ def save(camera, dest, f, context=None):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
-    extra = (context,) if context else ()
-    camera.file_get(f[0], f[1], gp.GP_FILE_TYPE_NORMAL, *extra).save(str(part))
+    # argument order: folder, name, type, destination, context
+    file = gp.CameraFile()
+    camera.file_get(f[0], f[1], gp.GP_FILE_TYPE_NORMAL, file, context)
+    file.save(str(part))
     part.rename(path)
     return True
 

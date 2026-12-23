@@ -28,4 +28,4 @@ Confirmed on the real camera (earlier version): pairing, Wi-Fi download, choosin
 
 Not yet confirmed on the real camera: pairing without root with a random GUID, thumbnails, portrait rotation, per-file progress.
 
-Tests used a fake camera object under Xvfb; none are saved in the repo.
+Tests used a fake camera object under Xvfb; none are saved in the repo. A fake accepts wrong arguments, so also check `gphoto2` calls against the real library (model "Directory Browse", port `disk:/path`).
