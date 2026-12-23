@@ -32,7 +32,7 @@ Sony's desktop software does not run on Linux. Sony Sync is a small native app t
 
 ## Install
 
-Works on **Ubuntu 24.04+ / Debian 13+** and **Arch / Omarchy**. Fedora is not supported yet.
+Works on **Arch / Omarchy**, **Ubuntu 24.04+ / Debian 13+** and **Fedora**.
 
 ```bash
 git clone https://github.com/mieeel/sony-sync.git

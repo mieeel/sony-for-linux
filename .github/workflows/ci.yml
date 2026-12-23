@@ -19,12 +19,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ["ubuntu:24.04", "archlinux:latest"]
+        image: ["ubuntu:24.04", "fedora:latest", "archlinux:latest"]
     container: ${{ matrix.image }}
     steps:
       - name: Prepare a normal user with sudo
         run: |
           if command -v apt-get >/dev/null; then apt-get update && apt-get install -y sudo git
+          elif command -v dnf >/dev/null; then dnf install -y sudo git
           else pacman -Syu --noconfirm sudo git; fi
           useradd -m tester
           echo 'tester ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers
