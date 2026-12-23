@@ -1,0 +1,51 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y python3-venv python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 libusb-1.0-0-dev
+      - run: /usr/bin/python3 -m venv --system-site-packages .venv && .venv/bin/pip install gphoto2==2.6.4 pytest pyflakes
+      - run: .venv/bin/pyflakes sonysync tests
+      - run: .venv/bin/python -m pytest -q
+      - run: gcc -Werror=implicit-function-declaration third_party/sony-guid-setter.c -o /tmp/setter -lusb-1.0
+
+  install:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:24.04", "fedora:latest", "archlinux:latest"]
+    container: ${{ matrix.image }}
+    steps:
+      - name: Prepare a normal user with sudo
+        run: |
+          if command -v apt-get >/dev/null; then apt-get update && apt-get install -y sudo git
+          elif command -v dnf >/dev/null; then dnf install -y sudo git
+          else pacman -Syu --noconfirm sudo git; fi
+          useradd -m tester
+          echo 'tester ALL=(ALL) NOPASSWD: ALL' >> /etc/sudoers
+      - uses: actions/checkout@v4
+      - name: Install as that user and load the app
+        run: |
+          cp -r . /home/tester/src && chown -R tester /home/tester/src
+          sudo -u tester -H sh /home/tester/src/install.sh
+          sudo -u tester -H sh -c 'cd /tmp && PYTHONPATH=$HOME/.local/share/sony-sync $HOME/.local/share/sony-sync/venv/bin/python -P -c "import sonysync.app"'
+
+  package:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm base-devel git libusb sudo
+      - uses: actions/checkout@v4
+      - name: Build the AUR package from this checkout
+        run: |
+          useradd -m builder
+          cp -r . /home/builder/src && chown -R builder /home/builder/src
+          cd /home/builder/src/packaging/aur
+          sed -i 's|git+$url.git|git+file:///home/builder/src|' PKGBUILD
+          sudo -u builder -H makepkg --nodeps --noconfirm

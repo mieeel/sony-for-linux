@@ -1,0 +1,41 @@
+# Maintainer: miel
+pkgname=sony-sync-git
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Import photos from Sony cameras over Wi-Fi"
+arch=('x86_64' 'aarch64')
+url="https://github.com/mieeel/sony-sync"
+license=('MIT' 'LGPL-2.1-or-later')
+depends=('python' 'python-gobject' 'python-gphoto2' 'gtk4' 'libadwaita' 'libusb')
+makedepends=('git' 'gcc')
+provides=('sony-sync')
+conflicts=('sony-sync')
+install=sony-sync.install
+source=("sony-sync::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd sony-sync
+  printf '1.0.0.r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd sony-sync
+  gcc $CFLAGS $LDFLAGS third_party/sony-guid-setter.c -o sony-guid-setter -lusb-1.0
+}
+
+package() {
+  cd sony-sync
+  install -d "$pkgdir/usr/lib/sony-sync/sonysync"
+  install -m644 sonysync/*.py sonysync/style.css "$pkgdir/usr/lib/sony-sync/sonysync/"
+  install -m755 sony-guid-setter "$pkgdir/usr/lib/sony-sync/"
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/sony-sync" <<'WRAPPER'
+#!/bin/sh
+PYTHONPATH=/usr/lib/sony-sync exec /usr/bin/python -P -m sonysync "$@"
+WRAPPER
+  install -Dm644 data/io.github.sonysync.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 data/70-sony-sync.rules -t "$pkgdir/usr/lib/udev/rules.d/"
+  install -Dm644 fonts/*/*.ttf -t "$pkgdir/usr/share/fonts/sony-sync/"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 third_party/LICENSE.LGPL-2.1 -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

@@ -1,0 +1,30 @@
+name: Camera compatibility report
+description: Tell us whether your camera works
+title: "[Camera] "
+labels: ["camera"]
+body:
+  - type: input
+    id: model
+    attributes: {label: Camera model, placeholder: "α6400 (ILCE-6400)"}
+    validations: {required: true}
+  - type: input
+    id: firmware
+    attributes: {label: Camera firmware version}
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What worked
+      options:
+        - label: Pairing over USB
+        - label: Camera found over Wi-Fi
+        - label: Thumbnails
+        - label: Downloading JPEG
+        - label: Downloading RAW
+        - label: Downloading video
+  - type: input
+    id: distro
+    attributes: {label: Linux distribution and version}
+    validations: {required: true}
+  - type: textarea
+    id: notes
+    attributes: {label: Notes, description: "Do not include photos, Wi-Fi names or your pairing ID."}

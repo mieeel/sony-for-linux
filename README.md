@@ -32,6 +32,8 @@ Sony's desktop software does not run on Linux. Sony Sync is a small native app t
 
 ## Install
 
+Works on **Arch / Omarchy**, **Ubuntu 24.04+ / Debian 13+** and **Fedora**.
+
 ```bash
 git clone https://github.com/mieeel/sony-sync.git
 ```
@@ -41,6 +43,8 @@ bash sony-sync/install.sh
 ```
 
 Run it again after `git pull` to update.
+
+On Arch you can also build the package in [`packaging/aur`](packaging/aur) with `makepkg -si`.
 
 ## First use: pair the camera
 
@@ -81,7 +85,7 @@ The installer also lets the logged-in user access Sony USB devices (`/etc/udev/r
 ## Uninstall
 
 ```bash
-rm -rf ~/.local/bin/sony-sync ~/.local/share/sony-sync ~/.local/share/fonts/sony-sync ~/.config/sony-sync ~/.local/share/applications/io.github.sonysync.desktop
+rm -rf ~/.local/bin/sony-sync ~/.local/share/sony-sync ~/.local/share/fonts/sony-sync ~/.config/sony-sync ~/.local/share/applications/io.github.sonysync.desktop ~/.local/bin/sony-sync
 ```
 
 ```bash
@@ -91,6 +95,12 @@ sudo rm /etc/udev/rules.d/70-sony-sync.rules
 ```bash
 for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do sudo ufw delete allow proto udp from "$net" to any port 1900; done
 ```
+
+## Contributing
+
+Reports from other camera models are very welcome: open a [camera report](../../issues/new?template=camera-report.yml).
+
+The code is in `sonysync/`: `camera.py`, `network.py` and `pairing.py` talk to the camera, `ui.py` is the window and `i18n.py` holds the translations. Run the tests (no camera needed) with `python -m pytest`.
 
 ## Credits and license
 

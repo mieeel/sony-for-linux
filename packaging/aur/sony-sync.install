@@ -1,0 +1,4 @@
+post_install() {
+  echo "==> If you use a firewall, allow the camera announcement (UDP 1900) from your network:"
+  echo "    sudo ufw allow proto udp from 192.168.0.0/16 to any port 1900"
+}

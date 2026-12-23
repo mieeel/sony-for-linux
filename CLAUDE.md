@@ -4,10 +4,10 @@ Open-source (MIT) GTK4/libadwaita app for Omarchy (Arch Linux) that imports phot
 
 ## Files
 
-- `sony-sync`: the whole app (Python, `gphoto2` binding).
-- `install.sh`: dependencies, firewall, udev rule, venv, compiles the pairing tool.
+- `sonysync/`: `camera.py`, `network.py`, `pairing.py` (no GTK), `ui.py`, `widgets.py`, `images.py`, `style.css`, `i18n.py`, `errors.py`, `config.py`.
+- `install.sh` (Arch, Ubuntu, Fedora), `packaging/aur/PKGBUILD`, `data/` (desktop file, udev rule).
 - `third_party/sony-guid-setter.c`: LGPL, modified to take the GUID as argument.
-- `docs/`: README screenshots (generated sample images).
+- `tests/`: `python -m pytest`, uses libgphoto2's "Directory Browse" driver. CI also installs on the three distros.
 
 ## How it works
 
@@ -27,5 +27,3 @@ Open-source (MIT) GTK4/libadwaita app for Omarchy (Arch Linux) that imports phot
 Confirmed on the real camera (earlier version): pairing, Wi-Fi download, choosing photos.
 
 Not yet confirmed on the real camera: pairing without root with a random GUID, thumbnails, portrait rotation, per-file progress.
-
-Tests used a fake camera object under Xvfb; none are saved in the repo. A fake accepts wrong arguments, so also check `gphoto2` calls against the real library (model "Directory Browse", port `disk:/path`).

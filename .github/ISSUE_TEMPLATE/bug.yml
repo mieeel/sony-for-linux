@@ -1,0 +1,20 @@
+name: Bug report
+description: Something does not work
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: "What happened, and what did you expect?"}
+    validations: {required: true}
+  - type: input
+    id: camera
+    attributes: {label: Camera model}
+  - type: input
+    id: distro
+    attributes: {label: Linux distribution and version}
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes:
+      label: Error details or terminal output
+      description: "Run `sony-sync` in a terminal. Remove personal information (and your pairing ID) before posting."

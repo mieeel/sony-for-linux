@@ -1,0 +1,497 @@
+"""The window."""
+import contextlib, datetime, queue, threading, time
+from pathlib import Path
+
+import gphoto2 as gp
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+
+from .camera import (connect, list_files, orientation, progress_context, recent, save, shots,
+                     target, thumbnail)
+from .config import config, save_config
+from .errors import Cancelled, explain, explain_pairing
+from .i18n import LANGUAGES, _
+from .images import to_texture
+from .network import listen
+from .pairing import pair
+from .widgets import button, column, day_name, label
+
+SEARCH_SECONDS = 90  # then show troubleshooting tips
+CHOOSE, TODAY, ALL = range(3)
+MODES = ["Choose", "Today only", "All"]
+PERIODS = {7: "Last 7 days", 30: "Last 30 days", 0: "All time"}  # days; 0 = no limit
+
+
+class Window(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Sony Sync", default_width=900, default_height=680)
+        self.dest = Path.home() / "Pictures/Sony"
+        self.mode = CHOOSE
+        self.picks = queue.Queue()  # UI selection -> camera thread
+        self.pending = []  # still to download if the connection drops
+        self.tiles, self.textures = [], {}
+
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
+        settings = Gtk.Settings.get_default()
+        settings.set_property("gtk-xft-hinting", 0)  # hinting shaves glyphs on fractional scales
+        settings.set_property("gtk-xft-hintstyle", "hintnone")
+        css = Gtk.CssProvider()
+        css.load_from_path(str(Path(__file__).with_name("style.css")))
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        self.working = False
+        self.animation, self.indeterminate = None, False
+        self.cancelled = threading.Event()
+        self.search_timer = None
+        self.build()
+        GLib.timeout_add(90, self.pulse)
+        threading.Thread(target=self.run_listener, daemon=True).start()
+
+    # ---------- screens ----------
+
+    def build(self):
+        """(Re)creates the interface in the current language."""
+        header = Adw.HeaderBar(title_widget=Gtk.Label(label="SONY SYNC", css_classes=["brand"]))
+        folder = Gtk.Button(icon_name="folder-open-symbolic", tooltip_text=_("Open photo folder"))
+        folder.connect("clicked", lambda _widget: self.open_folder())
+        header.pack_start(folder)
+        header.pack_end(self.settings_button())
+        self.set_titlebar(header)
+
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
+                               transition_duration=340)
+        self.stack.add_named(self.home_page(), "home")
+        self.stack.add_named(self.choose_page(), "choose")
+        self.stack.add_named(self.progress_page(), "progress")
+        self.stack.add_named(self.result_page(), "result")
+        self.set_child(self.stack)
+        self.start_search()
+
+    def change_language(self, dropdown):
+        code = list(LANGUAGES)[dropdown.get_selected()]
+        if code != config.get("language", "en") and not self.working:
+            save_config(language=code)
+            self.menu.popdown()
+            GLib.idle_add(self.build)
+
+    def page(self, *children):
+        box = column(*children, spacing=18, valign=Gtk.Align.CENTER, margin_top=32, margin_bottom=48,
+                     margin_start=32, margin_end=32, css_classes=["rise"])
+        return Gtk.ScrolledWindow(child=Adw.Clamp(child=box, maximum_size=540),
+                                  hscrollbar_policy=Gtk.PolicyType.NEVER)
+
+    def home_page(self):
+        if "guid" not in config:
+            return self.page(label(_("Pair your camera first"), "display"),
+                             label(_("Only once, with a USB cable"), "body-serif"),
+                             button(_("Pair camera"), self.ask_pair, "primary"))
+        modes = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=14, css_classes=["segmented"])
+        periods = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["segmented", "small"])
+        reveal = Gtk.Revealer(child=periods, reveal_child=self.mode == CHOOSE, transition_duration=260,
+                              transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        previous = None
+        for days, name in PERIODS.items():
+            toggle = Gtk.ToggleButton(label=_(name), group=previous,
+                                      active=days == config.get("days", 30))
+            toggle.connect("toggled", lambda t, d=days: t.get_active() and save_config(days=d))
+            previous = previous or toggle
+            periods.append(toggle)
+
+        first = None
+        for i, name in enumerate(MODES):
+            toggle = Gtk.ToggleButton(label=_(name), group=first, active=i == self.mode)
+            toggle.connect("toggled", lambda t, i=i: t.get_active() and (
+                setattr(self, "mode", i), reveal.set_reveal_child(i == CHOOSE)))
+            first = first or toggle
+            modes.append(toggle)
+
+        waiting = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER, margin_top=14)
+        waiting.append(Gtk.Box(valign=Gtk.Align.CENTER, css_classes=["dot"]))
+        waiting.append(Gtk.Label(label=_("Looking for the camera…").upper(), css_classes=["meta"]))
+        card = column(label(_("Still no camera?"), "heading-serif"), spacing=4,
+                      css_classes=["help"])
+        for tip in (_("Camera and computer on the same Wi-Fi (guest networks often block it)"),
+                    _("“Send to Computer” is running on the camera"),
+                    _("The firewall allows UDP port 1900"),
+                    _("Paired with another computer since? Pair again")):
+            card.append(label(f"• {tip}", "body-serif", "small-text"))
+        card.append(button(_("Pair again"), self.ask_pair, "outline"))
+        self.help = Gtk.Revealer(child=card, transition_duration=420,
+                                 transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.hints = [label(_("On the camera, choose MENU → Network → Send to Computer."), "body-serif"),
+                      label(_("Both on the same trusted Wi-Fi.").upper(), "meta")]
+        return self.page(label(_("Ready to import"), "display"), self.hints[0],
+                         modes, reveal, waiting,
+                         self.hints[1], self.help)
+
+    def choose_page(self):
+        self.days = column(spacing=28, margin_top=8, margin_bottom=96, margin_start=28, margin_end=28)
+        bar = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER, valign=Gtk.Align.END,
+                      margin_bottom=20, css_classes=["floating"])
+        bar.append(button(_("Cancel"), lambda: self.picks.put([]), "quiet"))
+        bar.append(button(_("Select all"), lambda: self.toggle(self.tiles), "quiet"))
+        self.download_button = button(_("Download"), self.pick, "cta")
+        self.download_reveal = Gtk.Revealer(child=self.download_button, transition_duration=240,
+                                            transition_type=Gtk.RevealerTransitionType.SLIDE_LEFT)
+        bar.append(self.download_reveal)
+        scroll = Gtk.ScrolledWindow(child=Adw.Clamp(child=self.days, maximum_size=1200),
+                                    hscrollbar_policy=Gtk.PolicyType.NEVER)
+        overlay = Gtk.Overlay(child=scroll)
+        overlay.add_overlay(bar)
+        return overlay
+
+    def progress_page(self):
+        self.preview = Gtk.Picture(can_shrink=True, width_request=420, height_request=280,
+                                   halign=Gtk.Align.CENTER, css_classes=["preview"],
+                                   overflow=Gtk.Overflow.HIDDEN)
+        self.progress_title = label("", "heading-serif")
+        self.bar = Gtk.ProgressBar()
+        self.progress_detail = label("", "meta", "numeric")
+        self.cancel_button = button(_("Cancel"), self.cancel_download, "outline")
+        return self.page(self.preview, self.progress_title, self.bar, self.progress_detail,
+                         self.cancel_button)
+
+    def result_page(self):
+        self.result_title = label("", "display")
+        self.result_text = label("", "body-serif")
+        self.result_detail = label("", "meta")
+        self.result_detail.set_selectable(True)
+        buttons = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_top=14)
+        buttons.append(button(_("Back"), self.ready, "outline"))
+        buttons.append(button(_("Open folder"), self.open_folder, "primary"))
+        return self.page(self.result_title, self.result_text, buttons, self.result_detail)
+
+    def settings_button(self):
+        group = Adw.PreferencesGroup(width_request=340, margin_top=6, margin_bottom=6,
+                                     margin_start=6, margin_end=6)
+        self.folder = Adw.ActionRow(title=_("Save to"), subtitle=GLib.markup_escape_text(str(self.dest)))
+        self.folder.add_suffix(button(_("Change"), self.choose_folder))
+        group.add(self.folder)
+        row = Adw.ActionRow(title=_("Pair camera"), subtitle=_("Only once, with a USB cable"))
+        self.pair_button = button(_("Pair"), self.ask_pair)
+        row.add_suffix(self.pair_button)
+        group.add(row)
+        row = Adw.ActionRow(title=_("Language"))
+        self.language = Gtk.DropDown.new_from_strings(list(LANGUAGES.values()))
+        self.language.set_valign(Gtk.Align.CENTER)
+        self.language.set_selected(list(LANGUAGES).index(config.get("language", "en")))
+        self.language.set_sensitive(not self.working)
+        self.language.connect("notify::selected", lambda d, _param: self.change_language(d))
+        row.add_suffix(self.language)
+        group.add(row)
+        self.menu = Gtk.Popover(child=group)
+        return Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text=_("Settings"), popover=self.menu)
+
+    def message(self, title, text, detail=""):
+        self.result_title.set_label(title)
+        self.result_text.set_label(text)
+        self.result_detail.set_label(detail)
+        self.result_detail.set_visible(bool(detail))
+        self.stack.set_visible_child_name("result")
+
+    def ready(self):
+        self.stack.set_visible_child_name("home")
+        self.start_search()
+
+    def start_search(self):
+        """Shows troubleshooting tips if no camera appears in SEARCH_SECONDS."""
+        self.stop_search()
+        if "guid" in config:
+            self.show_tips(False)
+            self.search_timer = GLib.timeout_add_seconds(SEARCH_SECONDS, self.show_help)
+
+    def stop_search(self):
+        if self.search_timer:
+            GLib.source_remove(self.search_timer)
+            self.search_timer = None
+
+    def show_tips(self, visible):
+        self.help.set_reveal_child(visible)
+        for hint in self.hints:
+            hint.set_visible(not visible)  # the tips repeat them
+
+    def show_help(self):
+        self.show_tips(True)
+        self.search_timer = None
+        return False
+
+    def cancel_download(self):
+        self.cancelled.set()
+        self.cancel_button.set_sensitive(False)
+        self.progress_title.set_label(_("Cancelling…"))
+
+    def busy(self, title, detail="", fraction=None, texture=None):
+        if self.cancelled.is_set() and self.working:
+            return  # late progress from the download being cancelled
+        self.cancel_button.set_visible(self.working)
+        self.progress_title.set_label(title)
+        self.progress_detail.set_label(detail)
+        self.preview.set_paintable(texture)
+        self.preview.set_visible(texture is not None)
+        self.indeterminate = fraction is None
+        if self.animation:
+            self.animation.pause()
+        if fraction is not None:
+            self.animation = Adw.TimedAnimation.new(self.bar, self.bar.get_fraction(), fraction, 250,
+                                                    Adw.PropertyAnimationTarget.new(self.bar, "fraction"))
+            self.animation.play()
+        self.stack.set_visible_child_name("progress")
+
+    def pulse(self):
+        if self.indeterminate and self.stack.get_visible_child_name() == "progress":
+            self.bar.pulse()
+        return True
+
+    # ---------- camera (network thread) ----------
+
+    def run_listener(self):
+        try:
+            listen(self.receive)
+        except OSError as e:
+            GLib.idle_add(self.message, _("Network error"),
+                          _("Could not listen for the camera. Is Sony Sync already open?"), str(e))
+
+    def receive(self, ip):
+        # all camera I/O happens on this thread
+        dest, mode = self.dest, self.mode
+        self.textures = {}
+        self.saved = 0
+        self.cancelled.clear()
+        self.set_working(True)
+        GLib.idle_add(self.stop_search)
+        GLib.idle_add(self.cancel_button.set_sensitive, True)
+        GLib.idle_add(self.busy, _("Camera found"), _("Reading the card…"))
+        camera = None
+        try:
+            camera = connect(ip)
+            self.transfer(camera, dest, mode)
+        except Exception as e:  # data from the network must never kill the listener
+            if self.cancelled.is_set():
+                self.pending = []
+                GLib.idle_add(self.message, _("Download cancelled"), _("New files: {}").format(self.saved))
+            else:
+                title, text = explain(e, connecting=camera is None)
+                if self.pending:
+                    text += "\n" + _("The remaining photos will continue automatically.")
+                GLib.idle_add(self.message, title, text, str(e))
+        finally:
+            if camera:
+                with contextlib.suppress(gp.GPhoto2Error):
+                    camera.exit()
+            self.set_working(False)
+
+    def check_cancel(self):
+        if self.cancelled.is_set():
+            raise Cancelled
+
+    def set_working(self, working):
+        """The language cannot change while the camera is connected."""
+        self.working = working
+        GLib.idle_add(lambda: self.language.set_sensitive(not working) and False)
+
+    def transfer(self, camera, dest, mode):
+        files = []
+        for f in list_files(camera):
+            self.check_cancel()
+            files.append(f)
+            if len(files) % 25 == 0:
+                GLib.idle_add(self.busy, _("Camera found"), _("Reading the card… {}").format(len(files)))
+        if self.pending:
+            wanted = [f for f in files if f in self.pending]
+        elif mode == TODAY:
+            wanted = [f for f in files if f[2] == datetime.date.today()]
+        elif mode == ALL:
+            wanted = files
+        else:
+            groups = shots(recent(files, config.get("days", 30)))
+            if not groups:
+                GLib.idle_add(self.message, _("No photos in this period"), "")
+                return
+            wanted = self.ask_user(camera, dest, groups)
+            if not wanted:
+                GLib.idle_add(self.ready)
+                return
+        self.pending = list(wanted)
+        started, received = time.monotonic(), 0
+        for i, f in enumerate(wanted):
+            self.check_cancel()
+            stem = (f[0], Path(f[1]).stem)
+            if stem not in self.textures:
+                self.load_thumb(camera, stem, f)
+
+            def report(part, i=i, name=f[1], texture=self.textures.get(stem), last=[0]):
+                if part < 1 and time.monotonic() - last[0] < 0.1:
+                    return
+                last[0] = time.monotonic()
+                speed = f" · {received / 1e6 / (last[0] - started):.1f} MB/s" if received else ""
+                GLib.idle_add(self.busy, _("{} of {}").format(i + 1, len(wanted)), name + speed,
+                              (i + part) / len(wanted), texture)
+
+            report(0)
+            if save(camera, dest, f, progress_context(report, self.cancelled.is_set)):
+                self.saved += 1
+                received += target(dest, f).stat().st_size
+            self.pending.remove(f)
+        GLib.idle_add(self.finished, self.saved)
+
+    def load_thumb(self, camera, key, f):
+        try:
+            data = thumbnail(camera, f)
+        except gp.GPhoto2Error:
+            return None  # no thumbnail: keep the icon
+        try:
+            turn = orientation(camera, f)
+        except gp.GPhoto2Error:
+            turn = 1
+        try:
+            self.textures[key] = to_texture(data, turn)
+        except GLib.Error:
+            return None
+        return self.textures[key]
+
+    def ask_user(self, camera, dest, groups):
+        """Shows the thumbnails and waits for the Download click."""
+        if not groups:
+            return []
+        while not self.picks.empty():
+            self.picks.get()
+        GLib.idle_add(self.fill_grid, dest, groups)
+        todo = list(enumerate(groups))
+        while True:
+            try:
+                # nothing left to load: wait and keep the connection alive
+                chosen = self.picks.get(block=not todo, timeout=None if todo else 3)
+                return [f for i in chosen for f in groups[i]]
+            except queue.Empty:
+                pass
+            if not todo:
+                camera.wait_for_event(100)
+                continue
+            i, group = todo.pop(0)
+            jpg = min(group, key=lambda f: not f[1].upper().endswith(".JPG"))
+            texture = self.load_thumb(camera, (jpg[0], Path(jpg[1]).stem), jpg)
+            if texture:
+                GLib.idle_add(self.set_thumb, i, texture)
+
+    # ---------- selection ----------
+
+    def fill_grid(self, dest, groups):
+        while child := self.days.get_first_child():
+            self.days.remove(child)
+        self.tiles = []
+        day, flow, tiles = None, None, []
+        for group in groups:
+            if group[0][2] != day:
+                day, tiles = group[0][2], []
+                head = Gtk.Box(spacing=12)
+                head.append(Gtk.Label(label=day_name(day), css_classes=["heading-serif"]))
+                head.append(Gtk.Label(label=f"{sum(g[0][2] == day for g in groups):02}", css_classes=["meta"],
+                                      hexpand=True, xalign=0))
+                head.append(button(_("Select day"), lambda t=tiles: self.toggle(t), "quiet"))
+                flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                                   min_children_per_line=2, max_children_per_line=20,
+                                   row_spacing=6, column_spacing=6)
+                self.days.append(column(head, flow, spacing=8))
+            tile = self.tile(dest, group)
+            tiles.append(tile)
+            self.tiles.append(tile)
+            flow.append(tile)
+        self.count_selected()
+        self.stack.set_visible_child_name("choose")
+
+    def tile(self, dest, group):
+        done = all(target(dest, f).exists() for f in group)
+        kinds = sorted(Path(f[1]).suffix[1:].upper() for f in group)
+        picture = Gtk.Picture(can_shrink=True, width_request=180, height_request=120)
+        placeholder = Gtk.Image(icon_name="image-x-generic-symbolic", pixel_size=32, opacity=0.4)
+        overlay = Gtk.Overlay(child=placeholder, css_classes=["thumb"], overflow=Gtk.Overflow.HIDDEN,
+                              width_request=180, height_request=120)
+        overlay.add_overlay(picture)
+        check = Gtk.Image(icon_name="object-select-symbolic", halign=Gtk.Align.END,
+                          valign=Gtk.Align.START, css_classes=["check"], visible=False)
+        overlay.add_overlay(check)
+        badge = _("Already saved") if done else " + ".join(k for k in kinds if k != "JPG")
+        if badge:
+            overlay.add_overlay(Gtk.Label(label=badge, halign=Gtk.Align.START,
+                                          valign=Gtk.Align.END, css_classes=["badge"]))
+        tile = Gtk.ToggleButton(child=overlay, sensitive=not done, halign=Gtk.Align.CENTER,
+                                valign=Gtk.Align.START, css_classes=["tile"],
+                                tooltip_text=f"{Path(group[0][1]).stem} · {' + '.join(kinds)}")
+        tile.connect("toggled", lambda t: (check.set_visible(t.get_active()), self.count_selected()))
+        tile.picture, tile.placeholder = picture, placeholder
+        return tile
+
+    def set_thumb(self, i, texture):
+        self.tiles[i].picture.set_paintable(texture)
+        self.tiles[i].picture.add_css_class("appear")
+        self.tiles[i].placeholder.set_visible(False)
+
+    def selected(self):
+        return [i for i, t in enumerate(self.tiles) if t.get_active()]
+
+    def count_selected(self):
+        n = len(self.selected())
+        self.download_button.set_label(_("Download ({})").format(n) if n else _("Download"))
+        self.download_reveal.set_reveal_child(n > 0)
+        self.download_button.set_sensitive(n > 0)
+
+    def toggle(self, tiles):
+        free = [t for t in tiles if t.get_sensitive()]
+        state = not all(t.get_active() for t in free)
+        for t in free:
+            t.set_active(state)
+
+    def pick(self):
+        self.picks.put(self.selected())
+        self.busy(_("Preparing…"))
+
+    def finished(self, count):
+        text = _("New files: {}").format(count)
+        self.message(_("Download complete"), text)
+        note = Gio.Notification.new("Sony Sync")
+        note.set_body(text)
+        self.get_application().send_notification(None, note)
+
+    # ---------- settings ----------
+
+    def choose_folder(self):
+        def chosen(dialog, result):
+            try:
+                self.dest = Path(dialog.select_folder_finish(result).get_path())
+            except GLib.Error:
+                return  # cancelled
+            self.folder.set_subtitle(GLib.markup_escape_text(str(self.dest)))
+        self.menu.popdown()
+        Gtk.FileDialog().select_folder(self, None, chosen)
+
+    def open_folder(self):
+        self.dest.mkdir(parents=True, exist_ok=True)
+        Gtk.FileLauncher.new(Gio.File.new_for_path(str(self.dest))).launch(self, None, None)
+
+    def ask_pair(self):
+        self.menu.popdown()
+        dialog = Adw.MessageDialog.new(self, _("Pair camera"), _(
+            "1. On the camera: MENU → Setup → USB Connection → Mass Storage\n"
+            "2. Plug in the USB cable and turn the camera on\n"
+            "3. Click Pair"))
+        dialog.add_response("cancel", _("Cancel"))
+        dialog.add_response("pair", _("Pair"))
+        dialog.connect("response", lambda _dialog, r: r == "pair" and self.start_pair())
+        dialog.present()
+
+    def start_pair(self):
+        def work():
+            try:
+                pair()
+            except Exception as e:
+                GLib.idle_add(self.message, _("Could not pair"), explain_pairing(e), str(e))
+            else:
+                GLib.idle_add(self.paired)
+            GLib.idle_add(lambda: self.pair_button.set_sensitive(True) and False)
+        self.pair_button.set_sensitive(False)
+        self.busy(_("Pairing"), _("Please wait…"))
+        threading.Thread(target=work, daemon=True).start()
+
+    def paired(self):
+        self.build()
+        self.message(_("Camera paired"), _("Unplug the cable, then use Send to Computer on the camera."))
