@@ -520,25 +520,30 @@ class Window(Gtk.ApplicationWindow):
         if not self.drag["moving"]:
             self.drag["moving"] = True
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)  # so it is not also a click
-            GLib.timeout_add(30, self.drag_scroll, scroll, self.drag)
+            scroll.add_tick_callback(self.drag_scroll, self.drag)  # once per monitor frame
         self.drag_to(scroll)
 
     def drag_to(self, scroll):
         d = self.drag
-        i = self.tile_at(scroll, d["x"], d["y"])
+        # past the top or bottom edge, keep selecting along that edge
+        i = self.tile_at(scroll, d["x"], min(max(d["y"], 2), scroll.get_height() - 2))
         if i is not None:
             d["last"] = i
         self.select_range(d["start"], d["last"], d["state"], d["before"])
 
-    def drag_scroll(self, scroll, drag):
+    def drag_scroll(self, scroll, clock, drag):
         """Scrolls while the pointer is held near the top or bottom edge."""
         if self.drag is not drag:
             return False
+        now = clock.get_frame_time()  # microseconds
+        elapsed = min(now - drag.get("time", now), 50_000) / 1_000_000
+        drag["time"] = now
         edge = 60
         step = drag["y"] - edge if drag["y"] < edge else max(0, drag["y"] - (scroll.get_height() - edge))
         if step:
             adjustment = scroll.get_vadjustment()
-            adjustment.set_value(adjustment.get_value() + step / 3)
+            # by elapsed time: the same speed on 60 Hz and 144 Hz screens
+            adjustment.set_value(adjustment.get_value() + step * 11 * elapsed)
             self.drag_to(scroll)
         return True
 
