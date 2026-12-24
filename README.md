@@ -80,6 +80,7 @@ The unsupported list comes from [Sony's support article](https://www.sony.com/el
 - Pairing creates a random ID for your installation and runs without root.
 - Only media files with plain names are accepted from the network.
 - Photos and settings are readable only by your user.
+- Thumbnails you have seen are kept in `~/.cache/sony-for-linux` (also private) so they load instantly next time. Delete the folder whenever you like.
 - The firewall rule accepts camera announcements from private networks only.
 
 > [!WARNING]
@@ -90,7 +91,7 @@ The installer also lets the logged-in user access Sony USB devices (`/etc/udev/r
 ## Uninstall
 
 ```bash
-rm -rf ~/.local/bin/sony-for-linux ~/.local/share/sony-for-linux ~/.local/share/fonts/sony-for-linux ~/.config/sony-for-linux ~/.local/share/applications/io.github.sonyforlinux.desktop ~/.local/share/icons/hicolor/scalable/apps/io.github.sonyforlinux.svg ~/.local/bin/sony-for-linux
+rm -rf ~/.local/bin/sony-for-linux ~/.local/share/sony-for-linux ~/.local/share/fonts/sony-for-linux ~/.config/sony-for-linux ~/.cache/sony-for-linux ~/.local/share/applications/io.github.sonyforlinux.desktop ~/.local/share/icons/hicolor/scalable/apps/io.github.sonyforlinux.svg ~/.local/bin/sony-for-linux
 ```
 
 ```bash

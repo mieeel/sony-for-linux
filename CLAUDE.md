@@ -4,7 +4,7 @@ Open-source (MIT) GTK4/libadwaita app for Omarchy (Arch Linux) that imports phot
 
 ## Files
 
-- `sonyforlinux/`: `camera.py`, `network.py`, `pairing.py` (no GTK), `ui.py`, `widgets.py`, `images.py`, `style.css`, `i18n.py`, `errors.py`, `config.py`.
+- `sonyforlinux/`: `camera.py`, `network.py`, `pairing.py` (no GTK), `ui.py`, `widgets.py`, `images.py`, `style.css`, `i18n.py`, `errors.py`, `config.py`, `cache.py` (thumbnails on disk).
 - `install.sh` (Arch, Ubuntu, Fedora), `packaging/aur/PKGBUILD`, `data/` (desktop file, udev rule).
 - `third_party/sony-guid-setter.c`: LGPL, modified to take the GUID as argument.
 - `tests/`: `python -m pytest`, uses libgphoto2's "Directory Browse" driver. CI also installs on the three distros.

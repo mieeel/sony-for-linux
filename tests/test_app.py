@@ -5,7 +5,7 @@ from pathlib import Path
 import gphoto2 as gp
 import pytest
 
-from sonyforlinux import camera, errors, i18n, network, pairing
+from sonyforlinux import cache, camera, errors, i18n, network, pairing
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -92,3 +92,16 @@ def test_disk_and_camera_errors_are_explained():
     assert "disk" in errors.explain(OSError(28, "full"), connecting=False)[0]
     assert "refused" in errors.explain(gp.GPhoto2Error(-1), connecting=True)[0]
     assert errors.explain_pairing(subprocess.TimeoutExpired("x", 1))
+
+
+def test_thumbnail_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(cache, "DIR", tmp_path / "thumbs")
+    f = ("/DCIM", "_DSC0001.JPG")
+    name = cache.key(f, 100, 2000)
+    assert name != cache.key(f, 101, 2000) != cache.key(f, 100, 2001)
+    assert cache.get(name) is None
+    cache.put(name, b"jpeg", 6)
+    assert cache.get(name) == (b"jpeg", 6)
+    cache.put(cache.key(f, 101, 2000), b"other", 1)
+    cache.prune(limit=1)
+    assert len(list(cache.DIR.iterdir())) == 1

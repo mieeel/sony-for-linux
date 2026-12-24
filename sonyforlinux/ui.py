@@ -5,6 +5,7 @@ from pathlib import Path
 import gphoto2 as gp
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
+from . import cache
 from .camera import (connect, list_files, orientation, progress_context, recent, save, shots,
                      target, thumbnail)
 from .config import config, save_config
@@ -340,17 +341,33 @@ class Window(Gtk.ApplicationWindow):
 
     def load_thumb(self, camera, key, f):
         try:
+            info = camera.file_get_info(f[0], f[1]).file
+            name = cache.key(f, info.mtime, info.size)
+        except gp.GPhoto2Error:
+            name = None
+        saved = name and cache.get(name)
+        if saved:
+            try:
+                self.textures[key] = to_texture(*saved)
+                return self.textures[key]
+            except GLib.Error:
+                cache.drop(name)  # damaged: ask the camera again
+        try:
             data = thumbnail(camera, f)
         except gp.GPhoto2Error:
             return None  # no thumbnail: keep the icon
         try:
             turn = orientation(camera, f)
-        except gp.GPhoto2Error:
+        except gp.GPhoto2Error as e:
             turn = 1
+            if e.code != gp.GP_ERROR_NOT_SUPPORTED:
+                name = None  # a passing failure: do not remember a possibly wrong rotation
         try:
             self.textures[key] = to_texture(data, turn)
         except GLib.Error:
             return None
+        if name:
+            cache.put(name, data, turn)
         return self.textures[key]
 
     def ask_user(self, camera, dest, groups):
@@ -361,6 +378,7 @@ class Window(Gtk.ApplicationWindow):
             self.picks.get()
         GLib.idle_add(self.fill_grid, dest, groups)
         todo = list(enumerate(groups))
+        cache.prune()
         while True:
             try:
                 # nothing left to load: wait and keep the connection alive
