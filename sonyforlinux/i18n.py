@@ -98,6 +98,8 @@ STRINGS = {
             'Primeiro, pareie a câmera',
         'Looking for the camera…':
             'Procurando a câmera…',
+        'Drag or Shift+click to select several · Ctrl+A selects all':
+            'Arraste ou use Shift+clique para marcar várias · Ctrl+A marca todas',
         'Select all':
             'Marcar todas',
         'Select day':
@@ -240,6 +242,8 @@ STRINGS = {
             'Primero, vincula la cámara',
         'Looking for the camera…':
             'Buscando la cámara…',
+        'Drag or Shift+click to select several · Ctrl+A selects all':
+            'Arrastra o usa Shift+clic para marcar varias · Ctrl+A marca todas',
         'Select all':
             'Marcar todas',
         'Select day':

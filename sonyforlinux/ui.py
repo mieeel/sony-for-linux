@@ -24,6 +24,9 @@ PERIODS = {7: "Last 7 days", 30: "Last 30 days", 0: "All time"}  # days; 0 = no 
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title="Sony for Linux", default_width=900, default_height=680)
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.key_pressed)
+        self.add_controller(keys)
         self.dest = Path.home() / "Pictures/Sony"
         self.mode = CHOOSE
         self.picks = queue.Queue()  # UI selection -> camera thread
@@ -136,6 +139,7 @@ class Window(Gtk.ApplicationWindow):
         bar.append(self.download_reveal)
         scroll = Gtk.ScrolledWindow(child=Adw.Clamp(child=self.days, maximum_size=1200),
                                     hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.add_quick_selection(scroll)
         overlay = Gtk.Overlay(child=scroll)
         overlay.add_overlay(bar)
         return overlay
@@ -379,6 +383,9 @@ class Window(Gtk.ApplicationWindow):
         while child := self.days.get_first_child():
             self.days.remove(child)
         self.tiles = []
+        self.anchor = self.drag = None
+        self.days.append(Gtk.Label(label=_("Drag or Shift+click to select several · Ctrl+A selects all").upper(),
+                                   css_classes=["meta"], xalign=0, wrap=True))
         day, flow, tiles = None, None, []
         for group in groups:
             if group[0][2] != day:
@@ -419,6 +426,7 @@ class Window(Gtk.ApplicationWindow):
                                 tooltip_text=f"{Path(group[0][1]).stem} · {' + '.join(kinds)}")
         tile.connect("toggled", lambda t: (check.set_visible(t.get_active()), self.count_selected()))
         tile.picture, tile.placeholder = picture, placeholder
+        tile.connect("clicked", lambda t: setattr(self, "anchor", self.tiles.index(t)))
         return tile
 
     def set_thumb(self, i, texture):
@@ -440,6 +448,99 @@ class Window(Gtk.ApplicationWindow):
         state = not all(t.get_active() for t in free)
         for t in free:
             t.set_active(state)
+
+    # ---------- quick selection: drag, Shift+click, Ctrl+A, Esc ----------
+
+    def add_quick_selection(self, scroll):
+        click = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        click.connect("pressed", self.shift_click, scroll)
+        scroll.add_controller(click)
+        drag = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        drag.connect("drag-begin", self.drag_begin, scroll)
+        drag.connect("drag-update", self.drag_update, scroll)
+        drag.connect("drag-end", self.drag_end)
+        scroll.add_controller(drag)
+
+    def tile_at(self, scroll, x, y):
+        widget = scroll.pick(x, y, Gtk.PickFlags.INSENSITIVE)
+        while widget and widget not in self.tiles:
+            widget = widget.get_parent()
+        return self.tiles.index(widget) if widget else None
+
+    def select_range(self, first, last, state, before=None):
+        """Sets every photo between two tiles; the others go back to `before`."""
+        low, high = sorted((first, last))
+        for i, tile in enumerate(self.tiles):
+            if not tile.get_sensitive():
+                continue
+            if low <= i <= high:
+                tile.set_active(state)
+            elif before:
+                tile.set_active(before[i])
+
+    def shift_click(self, gesture, _presses, x, y, scroll):
+        i = self.tile_at(scroll, x, y)
+        shift = gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK
+        if shift and i is not None and self.anchor is not None:
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            self.select_range(self.anchor, i, True)
+
+    def drag_begin(self, gesture, x, y, scroll):
+        start = self.tile_at(scroll, x, y)
+        shift = gesture.get_current_event_state() & Gdk.ModifierType.SHIFT_MASK
+        self.drag = None
+        if start is not None and not shift:
+            self.drag = {"start": start, "last": start, "x": x, "y": y, "moving": False,
+                         "state": not self.tiles[start].get_active(),
+                         "before": [t.get_active() for t in self.tiles]}
+
+    def drag_update(self, gesture, dx, dy, scroll):
+        if not self.drag or (not self.drag["moving"] and max(abs(dx), abs(dy)) < 10):
+            return
+        _ok, x, y = gesture.get_start_point()
+        self.drag.update(x=x + dx, y=y + dy)
+        if not self.drag["moving"]:
+            self.drag["moving"] = True
+            gesture.set_state(Gtk.EventSequenceState.CLAIMED)  # so it is not also a click
+            GLib.timeout_add(30, self.drag_scroll, scroll, self.drag)
+        self.drag_to(scroll)
+
+    def drag_to(self, scroll):
+        d = self.drag
+        i = self.tile_at(scroll, d["x"], d["y"])
+        if i is not None:
+            d["last"] = i
+        self.select_range(d["start"], d["last"], d["state"], d["before"])
+
+    def drag_scroll(self, scroll, drag):
+        """Scrolls while the pointer is held near the top or bottom edge."""
+        if self.drag is not drag:
+            return False
+        edge = 60
+        step = drag["y"] - edge if drag["y"] < edge else max(0, drag["y"] - (scroll.get_height() - edge))
+        if step:
+            adjustment = scroll.get_vadjustment()
+            adjustment.set_value(adjustment.get_value() + step / 3)
+            self.drag_to(scroll)
+        return True
+
+    def drag_end(self, *_args):
+        if self.drag and self.drag["moving"]:
+            self.anchor = self.drag["last"]
+        self.drag = None
+
+    def key_pressed(self, _controller, key, _code, state):
+        if self.stack.get_visible_child_name() != "choose":
+            return False
+        if key in (Gdk.KEY_a, Gdk.KEY_A) and state & Gdk.ModifierType.CONTROL_MASK:
+            if self.tiles:
+                self.select_range(0, len(self.tiles) - 1, True)
+            return True
+        if key == Gdk.KEY_Escape:
+            if self.tiles:
+                self.select_range(0, len(self.tiles) - 1, False)
+            return True
+        return False
 
     def pick(self):
         self.picks.put(self.selected())

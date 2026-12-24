@@ -25,6 +25,7 @@ English · Português (Brasil) · Español
 - ⚡ Or grab today's shots, or everything, automatically
 - 🎞️ JPEG and RAW (`.ARW`) kept together
 - ✅ Shows what is already saved, and never deletes anything from the camera
+- 🖱️ Select many photos fast: drag across them, Shift+click, Ctrl+A
 - 🌍 English, Portuguese and Spanish
 - 🎨 On Omarchy, the app icon follows your theme's colors
 
