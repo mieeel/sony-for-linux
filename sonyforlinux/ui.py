@@ -5,7 +5,7 @@ from pathlib import Path
 import gphoto2 as gp
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import cache
+from . import cache, journal
 from .camera import (connect, list_files, orientation, progress_context, recent, save, shots,
                      target, thumbnail)
 from .config import config, save_config
@@ -268,17 +268,21 @@ class Window(Gtk.ApplicationWindow):
         GLib.idle_add(self.busy, _("Camera found"), _("Reading the card…"))
         camera = None
         try:
+            journal.start()
+            journal.log(f"camera announced, mode {mode}; connecting")
             camera = connect(ip)
+            journal.log("connected; reading the card")
             self.transfer(camera, dest, mode)
         except Exception as e:  # data from the network must never kill the listener
             if self.cancelled.is_set():
                 self.pending = []
                 GLib.idle_add(self.message, _("Download cancelled"), _("New files: {}").format(self.saved))
             else:
+                journal.log(f"FAILED: {type(e).__name__}: {e}")
                 title, text = explain(e, connecting=camera is None)
                 if self.pending:
                     text += "\n" + _("The remaining photos will continue automatically.")
-                GLib.idle_add(self.message, title, text, str(e))
+                GLib.idle_add(self.message, title, text, f"{e} · {journal.PATH}")
         finally:
             if camera:
                 with contextlib.suppress(gp.GPhoto2Error):
@@ -301,6 +305,7 @@ class Window(Gtk.ApplicationWindow):
             files.append(f)
             if len(files) % 25 == 0:
                 GLib.idle_add(self.busy, _("Camera found"), _("Reading the card… {}").format(len(files)))
+        journal.log(f"card read: {len(files)} files, {sum(f[2] == datetime.date.today() for f in files)} from today")
         if self.pending:
             wanted = [f for f in files if f in self.pending]
         elif mode == TODAY:
@@ -321,6 +326,7 @@ class Window(Gtk.ApplicationWindow):
         for i, f in enumerate(wanted):
             self.check_cancel()
             stem = (f[0], Path(f[1]).stem)
+            journal.log(f"preview of {f[1]}")
             if stem not in self.textures:
                 self.load_thumb(camera, stem, f)
 
@@ -333,7 +339,9 @@ class Window(Gtk.ApplicationWindow):
                               (i + part) / len(wanted), texture)
 
             report(0)
+            journal.log(f"downloading {f[0]}/{f[1]}")
             if save(camera, dest, f, progress_context(report, self.cancelled.is_set)):
+                journal.log(f"saved, {target(dest, f).stat().st_size / 1e6:.1f} MB")
                 self.saved += 1
                 received += target(dest, f).stat().st_size
             self.pending.remove(f)

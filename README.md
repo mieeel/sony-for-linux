@@ -88,6 +88,10 @@ The unsupported list comes from [Sony's support article](https://www.sony.com/el
 
 The installer also lets the logged-in user access Sony USB devices (`/etc/udev/rules.d/70-sony-for-linux.rules`).
 
+## Something went wrong?
+
+The last session is logged, with the time of each step, in `~/.cache/sony-for-linux/last-session.log`. It has file names from your camera: look at it before attaching it to a bug report.
+
 ## Uninstall
 
 ```bash
