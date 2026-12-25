@@ -6,7 +6,7 @@ import gphoto2 as gp
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import cache, journal
-from .camera import (connect, list_files, orientation, progress_context, recent, save, shots,
+from .camera import (connect, first_day, list_files, orientation, progress_context, recent, save, shots,
                      target, thumbnail)
 from .config import config, save_config
 from .errors import Cancelled, explain, explain_pairing
@@ -299,11 +299,19 @@ class Window(Gtk.ApplicationWindow):
         GLib.idle_add(lambda: self.language.set_sensitive(not working) and False)
 
     def transfer(self, camera, dest, mode):
+        # only ask the camera about the dates that were chosen
+        if self.pending:
+            since = min(f[2] for f in self.pending)
+        elif mode == TODAY:
+            since = datetime.date.today()
+        elif mode == ALL:
+            since = None
+        else:
+            since = first_day(config.get("days", 30))
         files = []
-        for f in list_files(camera):
-            self.check_cancel()
+        for f in list_files(camera, since, self.check_cancel):
             files.append(f)
-            if len(files) % 25 == 0:
+            if len(files) % 5 == 0:
                 GLib.idle_add(self.busy, _("Camera found"), _("Reading the card… {}").format(len(files)))
         journal.log(f"card read: {len(files)} files, {sum(f[2] == datetime.date.today() for f in files)} from today")
         if self.pending:

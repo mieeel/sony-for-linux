@@ -32,24 +32,48 @@ def safe_name(name):
             and name.isprintable() and Path(name).suffix.lower() in MEDIA)
 
 
-def list_files(camera, folder="/", depth=0):
-    """Yields (folder, name, date) for every media file on the card."""
-    for name in camera.folder_list_files(folder).keys():
+OLDER_IN_A_ROW = 10  # that many old files and the rest of the folder is older still
+
+
+def number(name):
+    """The camera's file counter, newest highest (DSC01234.JPG and _DSC1234.ARW alike)."""
+    return int("".join(c for c in Path(name).stem if c.isdigit()) or 0), name
+
+
+def list_files(camera, since=None, check=lambda: None, folder="/", depth=0):
+    """Yields (folder, name, date) for the media files on the card.
+
+    With `since`, each folder is read newest first and left at the first run of
+    older files: asking the camera about every file is what takes long.
+    """
+    older = 0
+    for name in sorted(camera.folder_list_files(folder).keys(), key=number, reverse=True):
         if not safe_name(name):
             continue
+        check()  # raises to cancel
         info = camera.file_get_info(folder, name)
-        yield folder, name, datetime.date.fromtimestamp(info.file.mtime)
+        date = datetime.date.fromtimestamp(info.file.mtime)
+        if since and date < since:
+            older += 1
+            if older >= OLDER_IN_A_ROW:
+                break
+            continue
+        older = 0
+        yield folder, name, date
     for name in camera.folder_list_folders(folder).keys():
         if depth < 8 and name not in (".", ".."):
-            yield from list_files(camera, f"{folder.rstrip('/')}/{name}", depth + 1)
+            yield from list_files(camera, since, check, f"{folder.rstrip('/')}/{name}", depth + 1)
+
+
+def first_day(days):
+    """The oldest date in the last `days` days, today included; None for all time."""
+    return datetime.date.today() - datetime.timedelta(days=days - 1) if days else None
 
 
 def recent(files, days):
-    """Files from the last `days` days, today included (0 keeps everything)."""
-    if not days:
-        return files
-    first = datetime.date.today() - datetime.timedelta(days=days - 1)
-    return [f for f in files if f[2] >= first]
+    """Files from the last `days` days (0 keeps everything)."""
+    first = first_day(days)
+    return [f for f in files if not first or f[2] >= first]
 
 
 def shots(files):

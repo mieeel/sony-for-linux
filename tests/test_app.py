@@ -1,4 +1,5 @@
 """Run with: python -m pytest tests  (uses the real libgphoto2, no camera needed)."""
+import time
 import ast, datetime, os, re, subprocess
 from pathlib import Path
 
@@ -105,3 +106,27 @@ def test_thumbnail_cache(tmp_path, monkeypatch):
     cache.put(cache.key(f, 101, 2000), b"other", 1)
     cache.prune(limit=1)
     assert len(list(cache.DIR.iterdir())) == 1
+
+
+def test_only_the_chosen_dates_are_asked_for(card):
+    cam, dcim = card
+    today = datetime.date.today()
+    for i in range(2, 62):  # 3 new shots on top of 57 old ones
+        path = dcim / f"DSC{i:05}.JPG"
+        path.write_bytes(b"x")
+        age = 0 if i > 58 else 40
+        stamp = time.mktime((today - datetime.timedelta(days=age)).timetuple()) + 3600
+        os.utime(path, (stamp, stamp))
+    asked = []
+
+    class Spy:
+        def __getattr__(self, name):
+            return getattr(cam, name)
+
+        def file_get_info(self, folder, name):
+            asked.append(name)
+            return cam.file_get_info(folder, name)
+
+    files = list(camera.list_files(Spy(), since=today))
+    assert sorted(f[1] for f in files if f[1] > "DSC00002") == ["DSC00059.JPG", "DSC00060.JPG", "DSC00061.JPG"]
+    assert len(asked) == 3 + camera.OLDER_IN_A_ROW
