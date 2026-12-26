@@ -1,15 +1,30 @@
-@define-color window_bg_color #FAF9F5;
-@define-color window_fg_color #141413;
-@define-color view_bg_color #FAF9F5;
-@define-color view_fg_color #141413;
-@define-color popover_bg_color #FFFFFF;
-@define-color popover_fg_color #141413;
-@define-color dialog_bg_color #FAF9F5;
-@define-color dialog_fg_color #141413;
-@define-color card_bg_color #FFFFFF;
-@define-color accent_bg_color #D97757;
-@define-color accent_fg_color #FFFFFF;
-@define-color accent_color #B4573A;
+/* the palette: the Omarchy theme option swaps these (see theme.py) */
+@define-color paper #FAF9F5;
+@define-color ink #141413;
+@define-color soft #E8E6DC;
+@define-color line #D9D6CA;
+@define-color surface #FFFFFF;
+@define-color accent #D97757;
+@define-color accent_hover #C4664A;
+@define-color accent_text #B4573A;
+@define-color on_accent #FFFFFF;
+@define-color primary_hover #33332F;
+
+@define-color window_bg_color @paper;
+@define-color window_fg_color @ink;
+@define-color view_bg_color @paper;
+@define-color view_fg_color @ink;
+@define-color popover_bg_color @surface;
+@define-color popover_fg_color @ink;
+@define-color dialog_bg_color @paper;
+@define-color dialog_fg_color @ink;
+@define-color card_bg_color @surface;
+@define-color card_fg_color @ink;
+@define-color headerbar_bg_color @paper;
+@define-color headerbar_fg_color @ink;
+@define-color accent_bg_color @accent;
+@define-color accent_fg_color @on_accent;
+@define-color accent_color @accent_text;
 
 window, popover, button, row { font-family: Poppins, sans-serif; }
 headerbar { background: @window_bg_color; box-shadow: none; border: none; }
@@ -22,37 +37,37 @@ headerbar { background: @window_bg_color; box-shadow: none; border: none; }
 
 button { border-radius: 10px; font-weight: 500; }
 button.primary, button.cta { padding: 10px 24px; }
-button.primary { background: #141413; color: #FAF9F5; }
-button.primary:hover { background: #33332F; }
-button.cta { background: #D97757; color: #FFFFFF; border-radius: 999px; }
-button.cta:hover { background: #C4664A; }
-button.outline { padding: 9px 24px; background: none; box-shadow: inset 0 0 0 1px #D9D6CA; }
+button.primary { background: @ink; color: @paper; }
+button.primary:hover { background: @primary_hover; }
+button.cta { background: @accent; color: @on_accent; border-radius: 999px; }
+button.cta:hover { background: @accent_hover; }
+button.outline { padding: 9px 24px; background: none; box-shadow: inset 0 0 0 1px @line; }
 button.quiet { background: none; box-shadow: none; color: alpha(@window_fg_color, 0.65); border-radius: 999px; }
-button.quiet:hover { background: #E8E6DC; color: @window_fg_color; }
+button.quiet:hover { background: @soft; color: @window_fg_color; }
 
-.segmented { background: #E8E6DC; border-radius: 999px; padding: 4px; }
+.segmented { background: @soft; border-radius: 999px; padding: 4px; }
 .segmented button { background: none; box-shadow: none; border-radius: 999px; padding: 6px 18px; }
-.segmented button:checked { background: #141413; color: #FAF9F5; }
+.segmented button:checked { background: @ink; color: @paper; }
 .segmented.small { background: none; }
 .segmented.small button { font-size: 12px; padding: 5px 14px; }
-.segmented.small button:checked { background: #E8E6DC; color: #141413; }
+.segmented.small button:checked { background: @soft; color: @ink; }
 
 .tile { padding: 3px; border-radius: 13px; background: none; box-shadow: none; border: 2px solid transparent; }
-.tile:hover { border-color: #E8E6DC; background: none; }
-.tile:checked { border-color: #D97757; background: none; }
-.thumb { border-radius: 8px; background: #E8E6DC; }
-.check { margin: 6px; padding: 3px; border-radius: 999px; background: #D97757; color: #FFFFFF; }
+.tile:hover { border-color: @soft; background: none; }
+.tile:checked { border-color: @accent; background: none; }
+.thumb { border-radius: 8px; background: @soft; }
+.check { margin: 6px; padding: 3px; border-radius: 999px; background: @accent; color: @on_accent; }
 .badge { margin: 6px; padding: 1px 7px; border-radius: 6px; background: rgba(20,20,19,0.75); color: #FAF9F5; font-family: "DM Mono", monospace; font-size: 10px; }
-.floating { background: #FFFFFF; border: 1px solid #E8E6DC; border-radius: 999px; padding: 6px; box-shadow: 0 8px 28px rgba(20,20,19,0.14); }
+.floating { background: @surface; border: 1px solid @soft; border-radius: 999px; padding: 6px; box-shadow: 0 8px 28px rgba(20,20,19,0.14); }
 .preview { border-radius: 16px; }
 progressbar trough, progressbar progress { min-height: 4px; border-radius: 999px; border: none; }
-progressbar trough { background: #E8E6DC; }
-progressbar progress { background: #D97757; }
+progressbar trough { background: @soft; }
+progressbar progress { background: @accent; }
 
 /* motion: quick on hover, soft on entrance */
 button { transition: background 180ms ease, color 180ms ease, box-shadow 180ms ease, border-color 180ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 button.primary:hover, button.cta:hover, button.outline:hover { transform: translateY(-2px); }
-button.cta:hover { box-shadow: 0 6px 16px rgba(217,119,87,0.4); }
+button.cta:hover { box-shadow: 0 6px 16px alpha(@accent, 0.4); }
 button.primary:hover { box-shadow: 0 6px 16px rgba(20,20,19,0.22); }
 button.primary:active, button.cta:active, button.outline:active, .segmented button:active { transform: scale(0.96); }
 .segmented button:hover:not(:checked) { background: rgba(20,20,19,0.07); }
@@ -76,5 +91,5 @@ button.primary:active, button.cta:active, button.outline:active, .segmented butt
 .check { animation: pop 260ms ease-out; }
 .dot { animation: pulse 1.6s ease-in-out infinite; }
 
-.help { background: #FFFFFF; border: 1px solid #E8E6DC; border-radius: 16px; padding: 14px; }
+.help { background: @surface; border: 1px solid @soft; border-radius: 16px; padding: 14px; }
 .body-serif.small-text { font-size: 12px; }

@@ -40,7 +40,7 @@ def number(name):
     return int("".join(c for c in Path(name).stem if c.isdigit()) or 0), name
 
 
-def list_files(camera, since=None, check=lambda: None, folder="/", depth=0):
+def list_files(camera, since=None, check=lambda: None, sizes=None, folder="/", depth=0):
     """Yields (folder, name, date) for the media files on the card.
 
     With `since`, each folder is read newest first and left at the first run of
@@ -59,15 +59,46 @@ def list_files(camera, since=None, check=lambda: None, folder="/", depth=0):
                 break
             continue
         older = 0
+        if sizes is not None:
+            sizes[folder, name] = info.file.size
         yield folder, name, date
     for name in camera.folder_list_folders(folder).keys():
         if depth < 8 and name not in (".", ".."):
-            yield from list_files(camera, since, check, f"{folder.rstrip('/')}/{name}", depth + 1)
+            yield from list_files(camera, since, check, sizes, f"{folder.rstrip('/')}/{name}", depth + 1)
 
 
 def first_day(days):
     """The oldest date in the last `days` days, today included; None for all time."""
     return datetime.date.today() - datetime.timedelta(days=days - 1) if days else None
+
+
+RETRIES = 2
+
+
+def with_retries(attempt, wait, notify):
+    """Runs attempt() again when the camera connection drops.
+
+    wait() pauses and returns True if the person cancelled meanwhile.
+    """
+    for retry in range(1, RETRIES + 1):
+        try:
+            return attempt()
+        except gp.GPhoto2Error as error:
+            notify(retry, error)
+            if wait():
+                raise
+    return attempt()
+
+
+def estimate(size, speed):
+    """"86 MB · ~1 min"; the time only once a download has shown the speed."""
+    if not size:
+        return ""
+    text = f"{size / 1e9:.1f} GB" if size >= 1e9 else f"{max(1, round(size / 1e6))} MB"
+    if speed:
+        seconds = size / speed
+        text += f" · ~{max(5, round(seconds / 5) * 5)} s" if seconds < 55 else f" · ~{max(1, round(seconds / 60))} min"
+    return text
 
 
 def recent(files, days):

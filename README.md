@@ -92,6 +92,12 @@ The installer also lets the logged-in user access Sony USB devices (`/etc/udev/r
 
 The last session is logged, with the time of each step, in `~/.cache/sony-for-linux/last-session.log`. It has file names from your camera: look at it before attaching it to a bug report.
 
+## Options
+
+**Omarchy theme** (Settings, off by default) paints the app with your desktop's colors and follows theme changes.
+
+If the connection drops, the app tries again twice on its own. The download button shows the size of what you marked, and the estimated time after your first download.
+
 ## Uninstall
 
 ```bash

@@ -6,7 +6,7 @@ from pathlib import Path
 import gphoto2 as gp
 import pytest
 
-from sonyforlinux import cache, camera, errors, i18n, network, pairing
+from sonyforlinux import cache, camera, errors, i18n, network, pairing, theme
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -130,3 +130,43 @@ def test_only_the_chosen_dates_are_asked_for(card):
     files = list(camera.list_files(Spy(), since=today))
     assert sorted(f[1] for f in files if f[1] > "DSC00002") == ["DSC00059.JPG", "DSC00060.JPG", "DSC00061.JPG"]
     assert len(asked) == 3 + camera.OLDER_IN_A_ROW
+
+
+def test_a_dropped_connection_is_tried_again():
+    calls, notices = [], []
+
+    def attempt():
+        calls.append(1)
+        if len(calls) < 3:
+            raise gp.GPhoto2Error(gp.GP_ERROR)
+        return "done"
+
+    assert camera.with_retries(attempt, lambda: False, lambda n, e: notices.append(n)) == "done"
+    assert notices == [1, 2]
+    calls.clear()
+    with pytest.raises(gp.GPhoto2Error):  # cancelled while waiting
+        camera.with_retries(attempt, lambda: True, lambda n, e: None)
+    assert len(calls) == 1
+
+
+def test_sizes_and_estimate(card):
+    cam, _dcim = card
+    sizes = {}
+    list(camera.list_files(cam, sizes=sizes))
+    assert sorted(sizes.values()) == [400_000, 3_000_000]
+    assert camera.estimate(3_400_000, None) == "3 MB"
+    assert camera.estimate(120_000_000, 1_000_000) == "120 MB · ~2 min"
+    assert camera.estimate(0, 1) == ""
+
+
+def test_omarchy_theme_colors(tmp_path, monkeypatch):
+    folder = tmp_path / "theme"
+    folder.mkdir()
+    monkeypatch.setattr(theme, "FOLDERS", [tmp_path])
+    assert theme.colors() is None
+    (folder / "colors.toml").write_text('background = "#1a1b26"\nforeground = "#a9b1d6"\naccent = "#7aa2f7"\n')
+    dark, names = theme.colors()
+    css = theme.stylesheet((Path(theme.__file__).with_name("style.css")).read_text(), names)
+    assert dark and "@define-color paper #1a1b26;" in css and "#FAF9F5;" not in css.split("window, popover")[0]
+    (folder / "colors.toml").write_text('background = "red; } *{"\nforeground = "#000000"\naccent = "#000000"\n')
+    assert theme.colors() is None

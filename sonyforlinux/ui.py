@@ -5,8 +5,8 @@ from pathlib import Path
 import gphoto2 as gp
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import cache, journal
-from .camera import (connect, first_day, list_files, orientation, progress_context, recent, save, shots,
+from . import cache, journal, theme
+from .camera import (RETRIES, connect, estimate, first_day, list_files, with_retries, orientation, progress_context, recent, save, shots,
                      target, thumbnail)
 from .config import config, save_config
 from .errors import Cancelled, explain, explain_pairing
@@ -34,14 +34,15 @@ class Window(Gtk.ApplicationWindow):
         self.pending = []  # still to download if the connection drops
         self.tiles, self.textures = [], {}
 
-        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
         settings = Gtk.Settings.get_default()
         settings.set_property("gtk-xft-hinting", 0)  # hinting shaves glyphs on fractional scales
         settings.set_property("gtk-xft-hintstyle", "hintnone")
-        css = Gtk.CssProvider()
-        css.load_from_path(str(Path(__file__).with_name("style.css")))
-        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css,
+        self.css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.css,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.apply_theme()
+        self.watch_theme()
+        self.sizes = {}
 
         self.working = False
         self.animation, self.indeterminate = None, False
@@ -50,6 +51,41 @@ class Window(Gtk.ApplicationWindow):
         self.build()
         GLib.timeout_add(90, self.pulse)
         threading.Thread(target=self.run_listener, daemon=True).start()
+
+    # ---------- colors ----------
+
+    def apply_theme(self):
+        """The app's own light look, or the Omarchy theme if it was turned on."""
+        current = theme.colors() if config.get("omarchy_theme") else None
+        dark, names = current or (False, {})
+        Adw.StyleManager.get_default().set_color_scheme(
+            Adw.ColorScheme.FORCE_DARK if dark else Adw.ColorScheme.FORCE_LIGHT)
+        css = Path(__file__).with_name("style.css").read_text()
+        self.css.load_from_string(theme.stylesheet(css, names))
+        return False
+
+    def set_omarchy_theme(self, on):
+        save_config(omarchy_theme=on)
+        self.apply_theme()
+
+    def watch_theme(self):
+        """Follows theme changes while the app is open."""
+        self.monitors, self.theme_timer = [], None
+
+        def changed(*_args):
+            if self.theme_timer:
+                GLib.source_remove(self.theme_timer)
+            self.theme_timer = GLib.timeout_add(600, later)  # a switch touches several files
+
+        def later():
+            self.theme_timer = None
+            return self.apply_theme()
+
+        for folder in theme.FOLDERS:
+            if folder.is_dir():
+                monitor = Gio.File.new_for_path(str(folder)).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES)
+                monitor.connect("changed", changed)
+                self.monitors.append(monitor)
 
     # ---------- screens ----------
 
@@ -184,6 +220,13 @@ class Window(Gtk.ApplicationWindow):
         self.language.connect("notify::selected", lambda d, _param: self.change_language(d))
         row.add_suffix(self.language)
         group.add(row)
+        if theme.colors():  # only offered on Omarchy
+            row = Adw.ActionRow(title=_("Omarchy theme"), subtitle=_("Use the colors of your desktop"))
+            switch = Gtk.Switch(active=config.get("omarchy_theme", False), valign=Gtk.Align.CENTER)
+            switch.connect("notify::active", lambda w, _param: self.set_omarchy_theme(w.get_active()))
+            row.add_suffix(switch)
+            row.set_activatable_widget(switch)
+            group.add(row)
         self.menu = Gtk.Popover(child=group)
         return Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text=_("Settings"), popover=self.menu)
 
@@ -266,27 +309,44 @@ class Window(Gtk.ApplicationWindow):
         GLib.idle_add(self.stop_search)
         GLib.idle_add(self.cancel_button.set_sensitive, True)
         GLib.idle_add(self.busy, _("Camera found"), _("Reading the card…"))
-        camera = None
+        connected = False
+
+        def attempt():
+            nonlocal connected
+            camera, connected = None, False
+            try:
+                self.check_cancel()
+                journal.log("connecting")
+                camera = connect(ip)
+                connected = True
+                journal.log("connected; reading the card")
+                self.transfer(camera, dest, mode)
+            finally:
+                if camera:
+                    with contextlib.suppress(gp.GPhoto2Error):
+                        camera.exit()
+
+        def notify(retry, error):
+            if not self.cancelled.is_set():
+                journal.log(f"dropped: {error}; retry {retry}")
+                GLib.idle_add(self.busy, _("Connection lost"),
+                              _("Trying again… {} of {}").format(retry, RETRIES))
+
         try:
             journal.start()
-            journal.log(f"camera announced, mode {mode}; connecting")
-            camera = connect(ip)
-            journal.log("connected; reading the card")
-            self.transfer(camera, dest, mode)
+            journal.log(f"camera announced, mode {mode}")
+            with_retries(attempt, lambda: self.cancelled.wait(3), notify)
         except Exception as e:  # data from the network must never kill the listener
             if self.cancelled.is_set():
                 self.pending = []
                 GLib.idle_add(self.message, _("Download cancelled"), _("New files: {}").format(self.saved))
             else:
                 journal.log(f"FAILED: {type(e).__name__}: {e}")
-                title, text = explain(e, connecting=camera is None)
+                title, text = explain(e, connecting=not connected)
                 if self.pending:
                     text += "\n" + _("The remaining photos will continue automatically.")
                 GLib.idle_add(self.message, title, text, f"{e} · {journal.PATH}")
         finally:
-            if camera:
-                with contextlib.suppress(gp.GPhoto2Error):
-                    camera.exit()
             self.set_working(False)
 
     def check_cancel(self):
@@ -309,7 +369,8 @@ class Window(Gtk.ApplicationWindow):
         else:
             since = first_day(config.get("days", 30))
         files = []
-        for f in list_files(camera, since, self.check_cancel):
+        self.sizes = {}
+        for f in list_files(camera, since, self.check_cancel, self.sizes):
             files.append(f)
             if len(files) % 5 == 0:
                 GLib.idle_add(self.busy, _("Camera found"), _("Reading the card… {}").format(len(files)))
@@ -353,6 +414,8 @@ class Window(Gtk.ApplicationWindow):
                 self.saved += 1
                 received += target(dest, f).stat().st_size
             self.pending.remove(f)
+        if received > 5e6:
+            save_config(speed=round(received / (time.monotonic() - started)))
         GLib.idle_add(self.finished, self.saved)
 
     def load_thumb(self, camera, key, f):
@@ -414,6 +477,7 @@ class Window(Gtk.ApplicationWindow):
     # ---------- selection ----------
 
     def fill_grid(self, dest, groups):
+        self.groups = groups
         while child := self.days.get_first_child():
             self.days.remove(child)
         self.tiles = []
@@ -473,7 +537,11 @@ class Window(Gtk.ApplicationWindow):
 
     def count_selected(self):
         n = len(self.selected())
-        self.download_button.set_label(_("Download ({})").format(n) if n else _("Download"))
+        size = sum(self.sizes.get((f[0], f[1]), 0) for i in self.selected() for f in self.groups[i]
+                   if not target(self.dest, f).exists())
+        label = _("Download ({})").format(n) if n else _("Download")
+        cost = estimate(size, config.get("speed"))
+        self.download_button.set_label(f"{label} · {cost}" if n and cost else label)
         self.download_reveal.set_reveal_child(n > 0)
         self.download_button.set_sensitive(n > 0)
 

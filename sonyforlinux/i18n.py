@@ -78,6 +78,14 @@ STRINGS = {
             'Abrir pasta das fotos',
         'Settings':
             'Ajustes',
+        'Connection lost':
+            'Conexão perdida',
+        'Trying again… {} of {}':
+            'Tentando de novo… {} de {}',
+        'Omarchy theme':
+            'Tema do Omarchy',
+        'Use the colors of your desktop':
+            'Usar as cores do seu sistema',
         'Language':
             'Idioma',
         'Save to':
@@ -222,6 +230,14 @@ STRINGS = {
             'Abrir carpeta de fotos',
         'Settings':
             'Ajustes',
+        'Connection lost':
+            'Conexión perdida',
+        'Trying again… {} of {}':
+            'Intentando de nuevo… {} de {}',
+        'Omarchy theme':
+            'Tema de Omarchy',
+        'Use the colors of your desktop':
+            'Usar los colores de tu escritorio',
         'Language':
             'Idioma',
         'Save to':
