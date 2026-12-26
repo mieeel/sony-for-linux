@@ -5,7 +5,7 @@ from pathlib import Path
 import gphoto2 as gp
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import cache, journal, theme
+from . import autostart, cache, journal, theme
 from .camera import (RETRIES, connect, estimate, first_day, list_files, with_retries, orientation, progress_context, recent, save, shots,
                      target, thumbnail)
 from .config import config, save_config
@@ -17,8 +17,12 @@ from .pairing import pair
 from .widgets import button, column, day_name, label
 
 SEARCH_SECONDS = 90  # then show troubleshooting tips
-CHOOSE, TODAY, ALL = range(3)
-MODES = ["Choose", "Today only", "All"]
+CHOOSE, TODAY, ALL, NEW = range(4)
+MODES = {CHOOSE: "Choose", NEW: "New only", TODAY: "Today only", ALL: "All"}  # in screen order
+STEPS = (("Pair once", "Connect the camera with a USB cable and click Pair camera."),
+         ("Same Wi-Fi", "Camera and computer on the same network you trust."),
+         ("Send", "On the camera, choose MENU → Network → Send to Computer."),
+         ("Pick", "Mark the photos you want, or use “New only” to get everything you do not have yet."))
 PERIODS = {7: "Last 7 days", 30: "Last 30 days", 0: "All time"}  # days; 0 = no limit
 
 
@@ -28,8 +32,9 @@ class Window(Gtk.ApplicationWindow):
         keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         keys.connect("key-pressed", self.key_pressed)
         self.add_controller(keys)
-        self.dest = Path.home() / "Pictures/Sony"
-        self.mode = CHOOSE
+        self.dest = Path(config.get("folder") or Path.home() / "Pictures/Sony")
+        self.mode = config.get("mode") if config.get("mode") in MODES else CHOOSE
+        self.marked = set()  # survives a dropped connection while choosing
         self.picks = queue.Queue()  # UI selection -> camera thread
         self.pending = []  # still to download if the connection drops
         self.tiles, self.textures = [], {}
@@ -49,6 +54,9 @@ class Window(Gtk.ApplicationWindow):
         self.cancelled = threading.Event()
         self.search_timer = None
         self.build()
+        if not config.get("guide_seen"):
+            self.stack.set_visible_child_name("guide")
+        self.connect("close-request", self.close_request)
         GLib.timeout_add(90, self.pulse)
         threading.Thread(target=self.run_listener, daemon=True).start()
 
@@ -104,6 +112,7 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(self.choose_page(), "choose")
         self.stack.add_named(self.progress_page(), "progress")
         self.stack.add_named(self.result_page(), "result")
+        self.stack.add_named(self.guide_page(), "guide")
         self.set_child(self.stack)
         self.start_search()
 
@@ -127,7 +136,7 @@ class Window(Gtk.ApplicationWindow):
                              button(_("Pair camera"), self.ask_pair, "primary"))
         modes = Gtk.Box(halign=Gtk.Align.CENTER, margin_top=14, css_classes=["segmented"])
         periods = Gtk.Box(halign=Gtk.Align.CENTER, css_classes=["segmented", "small"])
-        reveal = Gtk.Revealer(child=periods, reveal_child=self.mode == CHOOSE, transition_duration=260,
+        reveal = Gtk.Revealer(child=periods, reveal_child=self.mode in (CHOOSE, NEW), transition_duration=260,
                               transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN)
         previous = None
         for days, name in PERIODS.items():
@@ -138,10 +147,10 @@ class Window(Gtk.ApplicationWindow):
             periods.append(toggle)
 
         first = None
-        for i, name in enumerate(MODES):
+        for i, name in MODES.items():
             toggle = Gtk.ToggleButton(label=_(name), group=first, active=i == self.mode)
             toggle.connect("toggled", lambda t, i=i: t.get_active() and (
-                setattr(self, "mode", i), reveal.set_reveal_child(i == CHOOSE)))
+                setattr(self, "mode", i), save_config(mode=i), reveal.set_reveal_child(i in (CHOOSE, NEW))))
             first = first or toggle
             modes.append(toggle)
 
@@ -168,7 +177,7 @@ class Window(Gtk.ApplicationWindow):
         self.days = column(spacing=28, margin_top=8, margin_bottom=96, margin_start=28, margin_end=28)
         bar = Gtk.Box(spacing=4, halign=Gtk.Align.CENTER, valign=Gtk.Align.END,
                       margin_bottom=20, css_classes=["floating"])
-        bar.append(button(_("Cancel"), lambda: self.picks.put([]), "quiet"))
+        bar.append(button(_("Cancel"), self.cancel_choice, "quiet"))
         bar.append(button(_("Select all"), lambda: self.toggle(self.tiles), "quiet"))
         self.download_button = button(_("Download"), self.pick, "cta")
         self.download_reveal = Gtk.Revealer(child=self.download_button, transition_duration=240,
@@ -200,7 +209,25 @@ class Window(Gtk.ApplicationWindow):
         buttons = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER, margin_top=14)
         buttons.append(button(_("Back"), self.ready, "outline"))
         buttons.append(button(_("Open folder"), self.open_folder, "primary"))
-        return self.page(self.result_title, self.result_text, buttons, self.result_detail)
+        self.result_photos = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
+        return self.page(self.result_title, self.result_text, self.result_photos, buttons,
+                         self.result_detail)
+
+    def guide_page(self):
+        steps = column(spacing=14)
+        for number, (title, text) in enumerate(STEPS, 1):
+            steps.append(column(label(f"{number}. {_(title)}", "heading-serif"),
+                                label(_(text), "body-serif"), spacing=2))
+        return self.page(label(_("How it works"), "display"), steps,
+                         button(_("Get started"), self.close_guide, "primary"))
+
+    def show_guide(self):
+        self.menu.popdown()
+        self.stack.set_visible_child_name("guide")
+
+    def close_guide(self):
+        save_config(guide_seen=True)
+        self.ready()
 
     def settings_button(self):
         group = Adw.PreferencesGroup(width_request=340, margin_top=6, margin_bottom=6,
@@ -227,10 +254,39 @@ class Window(Gtk.ApplicationWindow):
             row.add_suffix(switch)
             row.set_activatable_widget(switch)
             group.add(row)
+        row = Adw.ActionRow(title=_("Run in background"),
+                            subtitle=_("Starts with the computer; with “New only”, no click needed"))
+        switch = Gtk.Switch(active=config.get("background", False), valign=Gtk.Align.CENTER)
+        switch.connect("notify::active", lambda w, _param: self.set_background(w.get_active()))
+        row.add_suffix(switch)
+        row.set_activatable_widget(switch)
+        group.add(row)
+        row = Adw.ActionRow(title=_("How it works"))
+        row.add_suffix(button(_("Show"), self.show_guide))
+        group.add(row)
         self.menu = Gtk.Popover(child=group)
         return Gtk.MenuButton(icon_name="emblem-system-symbolic", tooltip_text=_("Settings"), popover=self.menu)
 
+    def set_background(self, on):
+        save_config(background=on)
+        autostart.set_enabled(on)
+
+    def close_request(self, _window):
+        if config.get("background"):
+            self.set_visible(False)  # keeps listening
+            return True
+        return False
+
+    def notify_person(self, text):
+        """A desktop notification, unless the window is being looked at."""
+        if not self.is_active():
+            note = Gio.Notification.new("Sony for Linux")
+            note.set_body(text)
+            self.get_application().send_notification(None, note)
+
     def message(self, title, text, detail=""):
+        while photo := self.result_photos.get_first_child():
+            self.result_photos.remove(photo)
         self.result_title.set_label(title)
         self.result_text.set_label(text)
         self.result_detail.set_label(detail)
@@ -303,7 +359,7 @@ class Window(Gtk.ApplicationWindow):
         # all camera I/O happens on this thread
         dest, mode = self.dest, self.mode
         self.textures = {}
-        self.saved = 0
+        self.saved, self.saved_bytes, self.saved_shots = 0, 0, {}
         self.cancelled.clear()
         self.set_working(True)
         GLib.idle_add(self.stop_search)
@@ -346,6 +402,7 @@ class Window(Gtk.ApplicationWindow):
                 if self.pending:
                     text += "\n" + _("The remaining photos will continue automatically.")
                 GLib.idle_add(self.message, title, text, f"{e} · {journal.PATH}")
+                GLib.idle_add(self.notify_person, title)
         finally:
             self.set_working(False)
 
@@ -366,7 +423,7 @@ class Window(Gtk.ApplicationWindow):
             since = datetime.date.today()
         elif mode == ALL:
             since = None
-        else:
+        else:  # choosing, or only new photos: within the chosen period
             since = first_day(config.get("days", 30))
         files = []
         self.sizes = {}
@@ -381,6 +438,8 @@ class Window(Gtk.ApplicationWindow):
             wanted = [f for f in files if f[2] == datetime.date.today()]
         elif mode == ALL:
             wanted = files
+        elif mode == NEW:
+            wanted = [f for f in files if not target(dest, f).exists()]
         else:
             groups = shots(recent(files, config.get("days", 30)))
             if not groups:
@@ -411,8 +470,11 @@ class Window(Gtk.ApplicationWindow):
             journal.log(f"downloading {f[0]}/{f[1]}")
             if save(camera, dest, f, progress_context(report, self.cancelled.is_set)):
                 journal.log(f"saved, {target(dest, f).stat().st_size / 1e6:.1f} MB")
+                size = target(dest, f).stat().st_size
                 self.saved += 1
-                received += target(dest, f).stat().st_size
+                self.saved_bytes += size
+                self.saved_shots[stem] = self.textures.get(stem)
+                received += size
             self.pending.remove(f)
         if received > 5e6:
             save_config(speed=round(received / (time.monotonic() - started)))
@@ -456,6 +518,7 @@ class Window(Gtk.ApplicationWindow):
         while not self.picks.empty():
             self.picks.get()
         GLib.idle_add(self.fill_grid, dest, groups)
+        GLib.idle_add(lambda: self.get_visible() or self.present())  # hidden: someone has to choose
         todo = list(enumerate(groups))
         cache.prune()
         while True:
@@ -501,6 +564,9 @@ class Window(Gtk.ApplicationWindow):
             tiles.append(tile)
             self.tiles.append(tile)
             flow.append(tile)
+            tile.key = (group[0][0], Path(group[0][1]).stem)
+            if tile.key in self.marked and tile.get_sensitive():
+                tile.set_active(True)
         self.count_selected()
         self.stack.set_visible_child_name("choose")
 
@@ -522,7 +588,12 @@ class Window(Gtk.ApplicationWindow):
         tile = Gtk.ToggleButton(child=overlay, sensitive=not done, halign=Gtk.Align.CENTER,
                                 valign=Gtk.Align.START, css_classes=["tile"],
                                 tooltip_text=f"{Path(group[0][1]).stem} · {' + '.join(kinds)}")
-        tile.connect("toggled", lambda t: (check.set_visible(t.get_active()), self.count_selected()))
+        def toggled(t):
+            check.set_visible(t.get_active())
+            (self.marked.add if t.get_active() else self.marked.discard)(t.key)
+            self.count_selected()
+
+        tile.connect("toggled", toggled)
         tile.picture, tile.placeholder = picture, placeholder
         tile.connect("clicked", lambda t: setattr(self, "anchor", self.tiles.index(t)))
         return tile
@@ -536,6 +607,8 @@ class Window(Gtk.ApplicationWindow):
         return [i for i, t in enumerate(self.tiles) if t.get_active()]
 
     def count_selected(self):
+        if not self.tiles:
+            return
         n = len(self.selected())
         size = sum(self.sizes.get((f[0], f[1]), 0) for i in self.selected() for f in self.groups[i]
                    if not target(self.dest, f).exists())
@@ -649,16 +722,27 @@ class Window(Gtk.ApplicationWindow):
             return True
         return False
 
+    def cancel_choice(self):
+        self.marked.clear()
+        self.picks.put([])
+
     def pick(self):
         self.picks.put(self.selected())
+        self.marked.clear()
         self.busy(_("Preparing…"))
 
     def finished(self, count):
-        text = _("New files: {}").format(count)
-        self.message(_("Download complete"), text)
-        note = Gio.Notification.new("Sony for Linux")
-        note.set_body(text)
-        self.get_application().send_notification(None, note)
+        if count:
+            title = _("Download complete")
+            text = f"{_('New files: {}').format(count)} · {estimate(self.saved_bytes, None)}\n{self.dest}"
+        else:
+            title, text = _("Nothing new"), _("Everything here is already on your computer.")
+        self.message(title, text)
+        for texture in [t for t in self.saved_shots.values() if t][:5]:
+            self.result_photos.append(Gtk.Picture(paintable=texture, can_shrink=True, width_request=90,
+                                                  height_request=60, css_classes=["thumb"],
+                                                  overflow=Gtk.Overflow.HIDDEN))
+        self.notify_person(f"{title} · {_('New files: {}').format(count)}")
 
     # ---------- settings ----------
 
@@ -668,6 +752,7 @@ class Window(Gtk.ApplicationWindow):
                 self.dest = Path(dialog.select_folder_finish(result).get_path())
             except GLib.Error:
                 return  # cancelled
+            save_config(folder=str(self.dest))
             self.folder.set_subtitle(GLib.markup_escape_text(str(self.dest)))
         self.menu.popdown()
         Gtk.FileDialog().select_folder(self, None, chosen)

@@ -98,9 +98,14 @@ The last session is logged, with the time of each step, in `~/.cache/sony-for-li
 
 If the connection drops, the app tries again twice on its own. The download button shows the size of what you marked, and the estimated time after your first download.
 
+**New only** downloads what is not on your computer yet, within the chosen period, without choosing.
+
+**Run in background** (Settings) starts the app with your session, hidden: closing the window keeps it listening, and a notification tells you when photos arrive. Turn it off to quit on close. With **Choose**, the window opens by itself when the camera connects.
+
 ## Uninstall
 
 ```bash
+rm -f ~/.config/autostart/io.github.sonyforlinux.desktop
 rm -rf ~/.local/bin/sony-for-linux ~/.local/share/sony-for-linux ~/.local/share/fonts/sony-for-linux ~/.config/sony-for-linux ~/.cache/sony-for-linux ~/.local/share/applications/io.github.sonyforlinux.desktop ~/.local/share/icons/hicolor/scalable/apps/io.github.sonyforlinux.svg ~/.local/bin/sony-for-linux
 ```
 

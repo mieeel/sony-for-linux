@@ -86,6 +86,36 @@ STRINGS = {
             'Tema do Omarchy',
         'Use the colors of your desktop':
             'Usar as cores do seu sistema',
+        'New only':
+            'Só novas',
+        'Pair once':
+            'Pareie uma vez',
+        'Connect the camera with a USB cable and click Pair camera.':
+            'Conecte a câmera com um cabo USB e clique em Parear câmera.',
+        'Same Wi-Fi':
+            'Mesmo Wi-Fi',
+        'Camera and computer on the same network you trust.':
+            'Câmera e computador na mesma rede de confiança.',
+        'Send':
+            'Envie',
+        'Pick':
+            'Escolha',
+        'Mark the photos you want, or use “New only” to get everything you do not have yet.':
+            'Marque as fotos que quiser, ou use “Só novas” para receber tudo o que ainda não tem.',
+        'How it works':
+            'Como funciona',
+        'Get started':
+            'Começar',
+        'Run in background':
+            'Rodar em segundo plano',
+        'Starts with the computer; with “New only”, no click needed':
+            'Inicia com o computador; com “Só novas”, sem nenhum clique',
+        'Show':
+            'Mostrar',
+        'Nothing new':
+            'Nada novo',
+        'Everything here is already on your computer.':
+            'Tudo isso já está no seu computador.',
         'Language':
             'Idioma',
         'Save to':
@@ -238,6 +268,36 @@ STRINGS = {
             'Tema de Omarchy',
         'Use the colors of your desktop':
             'Usar los colores de tu escritorio',
+        'New only':
+            'Solo nuevas',
+        'Pair once':
+            'Empareja una vez',
+        'Connect the camera with a USB cable and click Pair camera.':
+            'Conecta la cámara con un cable USB y haz clic en Emparejar cámara.',
+        'Same Wi-Fi':
+            'Misma red Wi-Fi',
+        'Camera and computer on the same network you trust.':
+            'Cámara y ordenador en la misma red de confianza.',
+        'Send':
+            'Envía',
+        'Pick':
+            'Elige',
+        'Mark the photos you want, or use “New only” to get everything you do not have yet.':
+            'Marca las fotos que quieras, o usa “Solo nuevas” para recibir todo lo que aún no tienes.',
+        'How it works':
+            'Cómo funciona',
+        'Get started':
+            'Empezar',
+        'Run in background':
+            'Ejecutar en segundo plano',
+        'Starts with the computer; with “New only”, no click needed':
+            'Se inicia con el ordenador; con “Solo nuevas”, sin ningún clic',
+        'Show':
+            'Mostrar',
+        'Nothing new':
+            'Nada nuevo',
+        'Everything here is already on your computer.':
+            'Todo esto ya está en tu ordenador.',
         'Language':
             'Idioma',
         'Save to':

@@ -6,7 +6,7 @@ from pathlib import Path
 import gphoto2 as gp
 import pytest
 
-from sonyforlinux import cache, camera, errors, i18n, network, pairing, theme
+from sonyforlinux import autostart, cache, camera, errors, i18n, network, pairing, theme
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -170,3 +170,12 @@ def test_omarchy_theme_colors(tmp_path, monkeypatch):
     assert dark and "@define-color paper #1a1b26;" in css and "#FAF9F5;" not in css.split("window, popover")[0]
     (folder / "colors.toml").write_text('background = "red; } *{"\nforeground = "#000000"\naccent = "#000000"\n')
     assert theme.colors() is None
+
+
+def test_background_mode_autostart(tmp_path, monkeypatch):
+    monkeypatch.setattr(autostart, "ENTRY", tmp_path / "autostart/app.desktop")
+    autostart.set_enabled(True)
+    assert "--background" in autostart.ENTRY.read_text()
+    autostart.set_enabled(False)
+    autostart.set_enabled(False)
+    assert not autostart.ENTRY.exists()
